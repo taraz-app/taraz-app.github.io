@@ -12,10 +12,10 @@ import { fmtDate, monthOfISO, toJalali, toGregorian, monthLabel, curMonthKey } f
 import { addBookMonths } from './jalali.js';
 import { closeModal, openModal, askConfirm } from './modal.js';
 import { render } from './view.js';
-import { save, state, accountById, CATS, LOAN_CAT, baseCur, curName, rateOf, refundedToman, refundedInTxUnit, isReversed } from './state.js';
+import { save, state, accountById, CATS, LOAN_CAT, baseCur, curName, rateOf, refundedToman, refundedInTxUnit, isReversed, invoiceLineRemain } from './state.js';
 import { t as tr } from './i18n.js';
 import { apickHtml } from './acctpick.js';
-import { subChipsHtml } from './subs.js';
+import { subChipsHtml, subsFor, subLabel } from './subs.js';
 import { pickSub } from './subsui.js';
 
 export function allPlans() {
@@ -163,6 +163,35 @@ function rowLabel(p, r) {
   }
   return (tr('قسط') + ' ') + toFa(me) + (isRest ? ' (' + tr('مانده') + ')' : '') + ' ' + p.title;
 }
+// مبلغِ هر قلم در یک سندِ قسط: به نسبتِ قیمتِ نقدیِ اقلام؛ باقی‌ماندهٔ گرد‌شدن به قلمِ
+// آخر می‌رود تا جمعِ اقلام دقیقاً برابرِ همان قسط باشد (نه یک ریال بیشتر/کمتر).
+export function planRowLines(p, total) {
+  const lines = (p && p.lines) || [];
+  const base = lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  const T = Math.round((Number(total) || 0) * 100) / 100;
+  if (!lines.length || !(base > 0) || !(T > 0)) return [];
+  let left = T;
+  return lines.map((l, i) => {
+    // هر قلم سهمش را می‌گیرد ولی هرگز بیشتر از باقی‌مانده؛ قلمِ آخر هر چه مانده
+    const want = i === lines.length - 1 ? left : Math.round((T * ((Number(l.amount) || 0) / base)) * 100) / 100;
+    const share = Math.min(left, Math.max(0, Math.round(want * 100) / 100));
+    left = Math.round((left - share) * 100) / 100;
+    return {
+      id: l.id || uid(),
+      name: l.name || '',
+      qty: 1,
+      unitPrice: share,
+      amount: share,
+      gross: share,
+      disc: 0,
+      unit: l.unit || '',
+      cat: l.cat || 'need',
+      sub: l.sub || '',
+      reflect: '',
+      planLine: true,
+    };
+  }).filter((l) => l.amount > 0);
+}
 function syncRowTx(p, r) {
   const acc = accountById(r.accountId || p.accountId);
   if (!r.paidISO || r.noTx || !acc || rowTotal(r) <= 0) {
@@ -171,6 +200,7 @@ function syncRowTx(p, r) {
     return;
   }
   const note = p.title; // عنوان یکسان برای همهٔ اقساط یک طرح؛ شمارهٔ قسط در نشان (badge) نمایش داده می‌شود
+  const lines = p.kind === 'purchase' ? planRowLines(p, rowTotal(r)) : [];
   r.txId = upsertTx(r.txId, {
     amount: rowTotal(r),
     accountId: acc.id,
@@ -179,11 +209,12 @@ function syncRowTx(p, r) {
     time: r.paidTime || '',
     month: monthOfISO(r.paidISO),
     type: 'out',
-    cat: p.cat || 'need',
-    sub: p.sub || '',
+    // سندِ قسطِ خریدِ قسطی = فاکتور؛ پاکت از خودِ اقلام می‌آید
+    cat: lines.length ? null : (p.cat || 'need'),
+    sub: lines.length ? '' : (p.sub || ''),
     reflect: '',
-    kind: 'simple',
-    lines: null,
+    kind: lines.length ? 'invoice' : 'simple',
+    lines: lines.length ? lines : null,
     updatedAt: Date.now(),
     planId: p.id,
     planRowId: r.id,
@@ -261,8 +292,140 @@ function catOptions(sel) {
     .join('') + `<option value="invest:bad" ${bad ? 'selected' : ''}>${tr('بدهی بد → آزادی مالی')}</option>`;
 }
 
-export function openPlanForm(p) {
+/* ── اقلامِ خریدِ قسطی ───────────────────────────────────────────────────────
+   هر قلم یک «قیمت نقدی» دارد و جمعشان همان قیمت نقدیِ خرید است. مبلغ هر قسط
+   (و پیش‌پرداخت) به نسبتِ همین قیمت‌ها بین اقلام و پاکت‌هایشان پخش می‌شود؛ پس
+   سود/مازاد هم خودکار به همان نسبت تقسیم می‌شود. سندِ هر قسط یک «فاکتور» است. */
+let plLines = [];
+function plNum(x) { const n = Number(x); return isFinite(n) ? n : 0; }
+function plLineSum(lines) { return (lines || []).reduce((s, l) => s + plNum(l.amount), 0); }
+function plLineLive() { return plLines.filter((l) => plNum(l.amount) > 0); }
+function plSubOptions(cat, sel) {
+  return `<option value="">${tr('بدون زیرشاخه')}</option>` +
+    subsFor(cat || 'need').map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${subLabel(x.id)}</option>`).join('');
+}
+function plCatSelect(l) {
+  const cat = l.cat || 'need';
+  return CATS.filter((c) => !c.loan).map((c) => `<option value="${c.id}" ${c.id === cat ? 'selected' : ''}>${c.label}</option>`).join('');
+}
+function plLineCard(l) {
+  const cat = l.cat || 'need';
+  return `<div class="inv-line" data-id="${l.id}">
+    <div class="field" style="margin-bottom:8px"><label>${tr('نام قلم')}</label>
+      <input class="input" id="pllName_${l.id}" placeholder="${tr('مثلاً یخچال')}" value="${esc(l.name || '')}" oninput="plSyncLine('${l.id}')"></div>
+    <div class="row">
+      <div class="col field"><label>${tr('قیمت واحد')}</label>
+        <input class="input" id="pllPrice_${l.id}" type="number" step="any" inputmode="decimal" min="0" value="${l.unitPrice || ''}" oninput="plSyncLine('${l.id}','p')"></div>
+      <div class="col field"><label>${tr('مقدار')}</label>
+        <input class="input" id="pllQty_${l.id}" type="number" step="any" inputmode="decimal" min="0" value="${l.qty || ''}" oninput="plSyncLine('${l.id}','q')"></div>
+    </div>
+    <div class="row">
+      <div class="col field"><label>${tr('واحد')}</label>
+        <input class="input" id="pllUnit_${l.id}" placeholder="${tr('عدد / کیلو')}" value="${esc(l.unit || '')}"></div>
+      <div class="col field"><label>${tr('مبلغ این قلم (نقدی)')}</label>
+        <input class="input" id="pllAmt_${l.id}" type="number" step="any" inputmode="decimal" min="0" value="${l.amount || ''}" oninput="plSyncLine('${l.id}','a')"></div>
+    </div>
+    <div class="row">
+      <div class="col field"><label>${tr('پاکت')}</label>
+        <select class="input" id="pllCat_${l.id}" onchange="plLineCatChanged('${l.id}')">${plCatSelect(l)}</select></div>
+      <div class="col field"><label>${tr('زیرشاخه')}</label>
+        <select class="input" id="pllSub_${l.id}" onchange="plSyncLine('${l.id}')">${plSubOptions(cat, l.sub || '')}</select></div>
+    </div>
+    <button type="button" class="btn sm danger" style="margin:2px 0 0" onclick="plRemoveLine('${l.id}')">${tr('حذف این قلم')}</button>
+  </div>`;
+}
+export function plRenderLines() {
+  const box = document.getElementById('plLines');
+  if (!box) return;
+  box.innerHTML = plLines.length
+    ? plLines.map(plLineCard).join('')
+    : `<div class="small muted" style="margin-bottom:8px">${tr('هنوز قلمی نیست؛ اگر این خرید چند کالا دارد هر کدام را با قیمت نقدی‌اش اضافه کن.')}</div>`;
+  plHint();
+}
+function plHint() {
+  const box = document.getElementById('plLinesHint');
+  if (!box) return;
+  const n = plLineLive().length;
+  const sum = plLineSum(plLines);
+  box.innerHTML = n
+    ? tr('{n} قلم · جمعِ نقدی {v}', { n: toFa(n), v: '<b>' + esc(fmt(sum)) + '</b>' }) + ' — ' + esc(tr('مبلغ هر قسط به نسبتِ همین قیمت‌ها بین اقلام و پاکت‌ها پخش می‌شود (سود هم به همان نسبت).'))
+    : '';
+  plCashSync();
+}
+function plCashSync() {
+  const cash = document.getElementById('plCash');
+  if (!cash) return;
+  if (plLines.length) {
+    const sum = plLineSum(plLines);
+    cash.value = sum ? String(Math.round(sum * 100) / 100) : '';
+    cash.readOnly = true;
+  } else {
+    cash.readOnly = false;
+  }
+}
+export function plAddLine(catId) {
+  readPlLines();
+  const l = { id: uid(), name: '', unitPrice: '', qty: '', unit: '', amount: 0, cat: typeof catId === 'string' ? catId : 'need', sub: '' };
+  plLines.push(l);
+  plRenderLines();
+  const el = document.getElementById('pllName_' + l.id);
+  if (el) el.focus();
+}
+export function plRemoveLine(id) {
+  readPlLines();
+  plLines = plLines.filter((l) => l.id !== id);
+  plRenderLines();
+  plRecalc();
+}
+function readPlLines() {
+  plLines.forEach((l) => {
+    const g = (sfx) => document.getElementById('pll' + sfx + '_' + l.id);
+    const name = g('Name'), price = g('Price'), qty = g('Qty'), unit = g('Unit'), amt = g('Amt'), cat = g('Cat'), sub = g('Sub');
+    if (name) l.name = name.value;
+    if (price) l.unitPrice = price.value;
+    if (qty) l.qty = qty.value;
+    if (unit) l.unit = unit.value;
+    if (amt) l.amount = parseFloat(amt.value) || 0;
+    if (cat) l.cat = cat.value;
+    if (sub) l.sub = sub.value;
+  });
+}
+export function plSyncLine(id, src) {
+  const l = plLines.find((x) => x.id === id);
+  if (!l) return;
+  const g = (sfx) => document.getElementById('pll' + sfx + '_' + id);
+  if (g('Name')) l.name = g('Name').value;
+  if (g('Price')) l.unitPrice = g('Price').value;
+  if (g('Qty')) l.qty = g('Qty').value;
+  if (g('Unit')) l.unit = g('Unit').value;
+  if (g('Amt')) l.amount = parseFloat(g('Amt').value) || 0;
+  if (g('Cat')) l.cat = g('Cat').value;
+  if (g('Sub')) l.sub = g('Sub').value;
+  // قیمت × مقدار = مبلغ (فقط وقتی یکی از آن دو عوض شود؛ مبلغ همیشه قابلِ نوشتن است)
+  if (src === 'p' || src === 'q') {
+    const pr = parseFloat(l.unitPrice) || 0;
+    const q = parseFloat(l.qty) || 0;
+    if (pr > 0 && q > 0) {
+      l.amount = Math.round(pr * q * 100) / 100;
+      const amt = g('Amt');
+      if (amt) amt.value = String(l.amount);
+    }
+  }
+  plHint();
+}
+export function plLineCatChanged(id) {
+  const l = plLines.find((x) => x.id === id);
+  if (!l) return;
+  const sel = document.getElementById('pllCat_' + id);
+  if (sel) l.cat = sel.value;
+  if (!subsFor(l.cat || 'need').some((x) => x.id === l.sub)) l.sub = '';
+  const sub = document.getElementById('pllSub_' + id);
+  if (sub) sub.innerHTML = plSubOptions(l.cat, l.sub || '');
+}
+
+export function openPlanForm(p, opts) {
   editingId = p ? p.id : null;
+  const pre = (!p && opts && opts.prefill) || {};
   plSub = p ? p.sub || '' : '';
   window.plFirstTouched = false;
   const act = state.accounts.filter((x) => !x.archived);
@@ -270,20 +433,22 @@ export function openPlanForm(p) {
     toast(tr('اول یک حساب بساز'));
     return;
   }
-  F.kind = p ? p.kind : 'loan';
+  F.kind = p ? p.kind : (pre.lines && pre.lines.length ? 'purchase' : 'loan');
   F.mode = p ? p.mode || 'equal' : 'equal';
-  const acc = p ? p.accountId : act[0].id;
+  const kind = F.kind;
+  const isPur = kind === 'purchase';
+  plLines = p && Array.isArray(p.lines)
+    ? p.lines.map((l) => Object.assign({}, l))
+    : (pre.lines || []).map((l) => Object.assign({ id: uid(), name: '', qty: '', unit: '', unitPrice: '', amount: 0, cat: 'need', sub: '' }, l));
+  const acc = p ? p.accountId : pre.accountId || act[0].id;
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
-    <h2>${p ? tr('ویرایش مشخصات') : tr('قسط جدید')}</h2>
-    <div class="seg" id="plKind" style="margin-bottom:14px">
-      <button type="button" class="${F.kind === 'loan' ? 'on' : ''}" data-k="loan" onclick="plSetKind('loan')">${tr('وام')}</button>
-      <button type="button" class="${F.kind === 'purchase' ? 'on' : ''}" data-k="purchase" onclick="plSetKind('purchase')">${tr('خرید قسطی')}</button>
-    </div>
+    <h2>${p ? tr('ویرایش مشخصات') : isPur ? tr('خریدِ قسطی') : tr('وام جدید')}</h2>
+    ${isPur ? `<div class="hint" style="margin-bottom:10px">${tr('اقلام را با قیمتِ نقدی بنویس؛ هر قسط و پیش‌پرداخت به همان نسبت بین اقلام و پاکت‌ها پخش می‌شود و سندِ هر قسط یک فاکتور است.')}</div>` : ''}
     <div class="field"><label>${tr('عنوان')}</label>
-      <input class="input" id="plTitle" placeholder="${F.kind === 'loan' ? tr('مثلاً وام مسکن') : tr('مثلاً گوشی')}" value="${p ? esc(p.title) : ''}"></div>
+      <input class="input" id="plTitle" placeholder="${isPur ? tr('مثلاً خرید خانه') : tr('مثلاً وام مسکن')}" value="${p ? esc(p.title) : esc(pre.title || '')}"></div>
 
-    <div id="plLoanBox" style="${F.kind === 'loan' ? '' : 'display:none'}">
+    <div id="plLoanBox" style="${kind === 'loan' ? '' : 'display:none'}">
       <div class="row">
         <div class="col field"><label>${tr('مبلغ دریافتی (اصل وام)')}</label>
           <input class="input" id="plPrincipal" type="number" inputmode="numeric" placeholder="${tr('مثلاً 100000000')}" value="${p && p.principal ? p.principal : ''}"></div>
@@ -298,10 +463,11 @@ export function openPlanForm(p) {
       </div>
     </div>
 
-    <div class="field"><label>${tr('هر قسط از کدام حساب و پاکت؟')} ${infoTip(tr('پرداخت قسط خرجِ واقعی ماه است و از بودجهٔ همان پاکت کم می‌شود.'))}</label>
+    ${(p && p.lines && p.lines.length) ? `<div class="hint" style="margin-bottom:10px">${icon('receipt')} ${tr('اقلام این خرید')} (${toFa(p.lines.length)} ${tr('قلم')}) — ${tr('از جزئیاتِ طرح، دکمهٔ «اقلام»')}</div>` : ''}
+    <div class="field"><label>${isPur ? tr('هر قسط از کدام حساب و پاکت؟ (پاکتِ پیش‌فرض)') : tr('هر قسط از کدام حساب و پاکت؟')} ${infoTip(tr('پرداخت قسط خرجِ واقعی ماه است و از بودجهٔ همان پاکت کم می‌شود.'))}</label>
       <div class="row">
         ${apickHtml({ id: 'plAcc', selected: acc, compact: true, wrapClass: 'col', title: tr('هر قسط از کدام حساب؟') })}
-        <select class="input col" id="plCat" onchange="plCatChanged()">${catOptions(p ? (p.badDebt ? 'invest:bad' : p.cat) : '')}</select>
+        <select class="input col" id="plCat" onchange="plCatChanged()">${catOptions(p ? (p.badDebt ? 'invest:bad' : p.cat) : (pre.cat || ''))}</select>
       </div>
       <div id="plSubWrap" style="margin-top:8px">${p && p.cat ? subChipsHtml(p.cat, p.sub || '', 'plPickSub') : ''}</div>
     </div>
@@ -309,36 +475,41 @@ export function openPlanForm(p) {
     ${p ? '' : `
     <div class="divider"></div>
     <h3 style="margin-bottom:10px;display:flex;align-items:center">${tr('جدول اقساط')} ${infoTip(tr('این فقط نقطهٔ شروع است؛ بعداً هر ردیف را جدا می‌توانی عوض کنی (مبلغ، تاریخ، سود، جریمه).'))}</h3>
-    <div id="plModeBox" style="${F.kind === 'loan' ? '' : 'display:none'}">
+    <div id="plModeBox" style="${kind === 'loan' ? '' : 'display:none'}">
       <div class="seg" style="margin-bottom:12px">
         <button type="button" class="${F.mode === 'equal' ? 'on' : ''}" onclick="plSetMode('equal')">${tr('اقساط مساوی')}</button>
         <button type="button" class="${F.mode === 'periodic' ? 'on' : ''}" onclick="plSetMode('periodic')">${tr('اصل ماهانه + سود دوره‌ای')}</button>
       </div>
     </div>
-    <div id="plPurchaseBox" style="${F.kind === 'purchase' ? '' : 'display:none'}">
+    <div id="plPurchaseBox" style="${isPur ? '' : 'display:none'}">
+      <div class="field"><label>${tr('اقلام این خرید')}</label>
+        <div id="plLines"></div>
+        <button type="button" class="btn sm" style="margin:2px 0 8px" onclick="plAddLine()">${icon('plus')} ${tr('افزودن قلم')}</button>
+        <div class="hint" id="plLinesHint"></div>
+      </div>
       <div class="field"><label>${tr('قیمت نقدی (اختیاری، برای مقایسه)')}</label>
-        <input class="input" id="plCash" type="number" inputmode="numeric" placeholder="${tr('مثلاً 40000000')}" oninput="plRecalc()"></div>
+        <input class="input" id="plCash" type="number" inputmode="numeric" placeholder="${tr('مثلاً 40000000')}" value="${p && p.cashPrice ? p.cashPrice : ''}" oninput="plRecalc()"></div>
       <div class="row">
         <div class="col field"><label>${tr('پیش‌پرداخت')}</label>
           <input class="input" id="plDown" type="number" inputmode="numeric" placeholder="0"></div>
         <div class="col field"><label>${tr('تاریخ خرید')}</label>
-          <input class="input" id="plBuyDate" type="date" value="${todayISO()}" onchange="plStartChanged(this.value)"></div>
+          <input class="input" id="plBuyDate" type="date" value="${pre.dateISO || todayISO()}" onchange="plStartChanged(this.value)"></div>
       </div>
       <label class="row" style="gap:8px;align-items:center;margin:-4px 0 12px;font-size:var(--fs-sm)"><input type="checkbox" id="plDownPaid" checked> ${tr('پیش‌پرداخت را الان از حساب کم کن')} ${infoTip(tr('پیش‌پرداخت در هر حالت «پرداخت‌شده» ثبت می‌شود. اگر قبلاً پرداختش کرده‌ای و از موجودی فعلی‌ات رفته، تیک را بردار تا دوباره از حساب کم نشود.'))}</label>
     </div>
     <div class="row">
       <div class="col field"><label>${tr('مدت (ماه)')}</label>
         <input class="input" id="plCount" type="number" inputmode="numeric" placeholder="${tr('مثلاً 36')}" oninput="plRecalc()"></div>
-      <div class="col field" id="plRateBox" style="${F.kind === 'loan' ? '' : 'display:none'}"><label>${tr('نرخ سود سالانه ٪ (اختیاری)')}</label>
+      <div class="col field" id="plRateBox" style="${kind === 'loan' ? '' : 'display:none'}"><label>${tr('نرخ سود سالانه ٪ (اختیاری)')}</label>
         <input class="input" id="plRate" type="number" inputmode="decimal" step="any" placeholder="${tr('مثلاً 23')}" oninput="plRecalc(true)"></div>
     </div>
-    <div class="field"><label><span id="plPerLbl">${F.kind === 'loan' && F.mode === 'periodic' ? tr('اصل هر ماه') : tr('مبلغ هر قسط')}</span>${F.kind === 'loan' ? infoTip(tr('با نرخ سود پیشنهاد می‌شود؛ عدد قرارداد بانک را هر وقت خواستی جایگزین کن.')) : ''}</label>
+    <div class="field"><label><span id="plPerLbl">${kind === 'loan' && F.mode === 'periodic' ? tr('اصل هر ماه') : tr('مبلغ هر قسط')}</span>${kind === 'loan' ? infoTip(tr('با نرخ سود پیشنهاد می‌شود؛ عدد قرارداد بانک را هر وقت خواستی جایگزین کن.')) : ''}</label>
       <input class="input" id="plPer" type="number" inputmode="numeric" placeholder="${tr('مثلاً 15000000')}" oninput="plPerTouched=true;plRecalc()"></div>
-    <div id="plEqualBox" style="${F.kind === 'loan' && F.mode === 'equal' ? '' : 'display:none'}">
+    <div id="plEqualBox" style="${kind === 'loan' && F.mode === 'equal' ? '' : 'display:none'}">
       <div class="field"><label>${tr('سودِ داخل هر قسط')} ${infoTip(tr('با نرخ سود خودکار پر می‌شود (تقسیم ساده). مثلاً قسط ۱۵ میلیون که ۲ میلیونش سود است.'))}</label>
         <input class="input" id="plPerInt" type="number" inputmode="numeric" placeholder="${tr('مثلاً 2000000')}" oninput="plIntTouched=true;plRecalc()"></div>
     </div>
-    <div id="plPeriodicBox" style="${F.kind === 'loan' && F.mode === 'periodic' ? '' : 'display:none'}">
+    <div id="plPeriodicBox" style="${kind === 'loan' && F.mode === 'periodic' ? '' : 'display:none'}">
       <div class="row">
         <div class="col field"><label>${tr('سود هر دوره')}</label>
           <input class="input" id="plPeriodInt" type="number" inputmode="numeric" placeholder="${tr('مثلاً 24000000')}" oninput="plIntTouched=true;plRecalc()"></div>
@@ -357,12 +528,16 @@ export function openPlanForm(p) {
     <button class="btn primary block" onclick="savePlan()">${p ? tr('ذخیره') : tr('ساخت جدول اقساط')}</button>
     ${p ? `<button class="btn danger block" style="margin-top:8px" onclick="delPlan('${p.id}')">${tr('حذف کامل این طرح')}</button>` : ''}
   `);
+  if (isPur) { plRenderLines(); plCashSync(); }
   if (!p) plRecalc();
 }
 
+// سازگاری: کلیدِ «وام/خرید قسطی» از فرم برداشته شد (خریدِ قسطی از فرمِ تراکنش می‌آید)،
+// ولی این تابع می‌ماند تا کدهای قدیمی و آزمون‌ها نشکنند.
 export function plSetKind(k) {
   F.kind = k;
-  document.querySelectorAll('#plKind button').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+  const seg = document.getElementById('plKind');
+  if (seg) seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
   const show = (id, on) => {
     const el = document.getElementById(id);
     if (el) el.style.display = on ? '' : 'none';
@@ -376,9 +551,10 @@ export function plSetKind(k) {
   show('plEqualBox', k === 'loan' && F.mode === 'equal');
   show('plPeriodicBox', k === 'loan' && F.mode === 'periodic');
   const t = document.getElementById('plTitle');
-  if (t) t.placeholder = k === 'loan' ? tr('مثلاً وام مسکن') : tr('مثلاً گوشی');
+  if (t) t.placeholder = k === 'loan' ? tr('مثلاً وام مسکن') : tr('مثلاً خرید خانه');
   plRecalc();
 }
+
 export function plSetMode(m) {
   F.mode = m;
   document.querySelectorAll('#plModeBox .seg button').forEach((b, i) => b.classList.toggle('on', (i === 0 && m === 'equal') || (i === 1 && m === 'periodic')));
@@ -422,6 +598,7 @@ export function plRecalc(fromRate) {
     }
   }
   const per = v('plPer');
+  if (F.kind === 'purchase') plCashSync();
   if (!count || !per) {
     box.textContent = tr('مدت و مبلغ قسط را بنویس تا خلاصه را ببینی.');
     return;
@@ -434,6 +611,8 @@ export function plRecalc(fromRate) {
     extra += toFa(count) + ' × ' + fmtShort(per) + ')';
     const cash = v('plCash');
     if (cash > 0 && principal > cash) markup = principal - cash;
+    const ln = plLineLive().length;
+    if (ln) extra += '<br>' + tr('{n} قلم؛ سود و پیش‌پرداخت به نسبتِ قیمتِ اقلام بین پاکت‌ها پخش می‌شود.', { n: toFa(ln) });
   } else if (F.mode === 'equal') {
     const pi = v('plPerInt');
     principal = count * (per - pi);
@@ -481,9 +660,22 @@ export function savePlan() {
   if (!title) return toast(tr('عنوان را بنویس'));
   const accountId = document.getElementById('plAcc').value;
   const catRaw = document.getElementById('plCat').value;
-  if (!catRaw) return toast(tr('پاکت قسط را انتخاب کن'));
+  const isPur = F.kind === 'purchase';
+  if (isPur) readPlLines();
+  const lines = isPur ? plLines.map((l) => ({
+    id: l.id || uid(),
+    name: String(l.name || '').trim(),
+    unitPrice: plNum(l.unitPrice),
+    qty: plNum(l.qty) || 1,
+    unit: String(l.unit || '').trim(),
+    amount: Math.round(plNum(l.amount) * 100) / 100,
+    cat: l.cat || 'need',
+    sub: l.sub || '',
+  })) : [];
+  const live = lines.filter((l) => l.amount > 0);
+  if (!catRaw && !(isPur && live.length)) return toast(tr('پاکت قسط را انتخاب کن'));
   const badDebt = catRaw === 'invest:bad';
-  const cat = catRaw.split(':')[0];
+  const cat = catRaw ? catRaw.split(':')[0] : (live[0] ? live[0].cat : 'need');
   const note = (document.getElementById('plNote').value || '').trim();
   const stamp = Date.now();
 
@@ -496,12 +688,17 @@ export function savePlan() {
       p.startISO = document.getElementById('plStart').value || p.startISO;
       p.disburseTime = String((document.getElementById('plStartTime') || {}).value || '').slice(0, 5) || p.disburseTime || '';
       p.disburseAccountId = document.getElementById('plDisburseAcc').value || '';
+    } else if (!(p.lines && p.lines.length)) {
+      // طرحِ بدونِ اقلام: همان رفتارِ قدیمی؛ «قیمت نقدی» فقط برای مقایسه است
+      const cashIn = v('plCash');
+      if (cashIn) p.cashPrice = cashIn;
     }
     syncAllTx(p);
     save();
     closeModal();
     render();
     toast(tr('ذخیره شد'));
+    openPlanDetail(p.id);
     return;
   }
 
@@ -512,7 +709,11 @@ export function savePlan() {
   const kind = F.kind;
   const p = { id: uid(), kind, mode: F.mode, title, accountId, cat, badDebt, sub: plSub || '', note, createdISO: todayISO(), updatedAt: stamp, rows: [] };
   if (kind === 'loan') p.rate = v('plRate') || 0;
-  else p.cashPrice = v('plCash') || 0;
+  else {
+    const cash = live.length ? plLineSum(live) : v('plCash') || 0;
+    p.cashPrice = cash;
+    if (live.length) p.lines = live; // بدونِ اقلام: همان رفتارِ قدیمی (تراکنشِ ساده)
+  }
   if (kind === 'loan') {
     p.principal = v('plPrincipal');
     p.startISO = document.getElementById('plStart').value || todayISO();
@@ -901,6 +1102,112 @@ export function rowRefund(planId, rowId) {
   import('./forms.js').then((m) => m.openRefundForm(r.txId));
 }
 
+// ── اقلامِ خریدِ قسطی: دیدن/جابه‌جایی/کم‌کردن در قیمتِ اقلام، پس دادنِ یک قلم ──
+// اگر قلمی را فروشنده پس گرفته، مبلغش در «کم‌کردن» می‌نشیند و از همین حالا روی
+// تقسیمِ اقساطِ باقی‌مانده اثر می‌گذارد؛ سندِ برگشتِ هر قسط هم دستی زده می‌شود.
+export function openPlanItems(planId) {
+  const p = findPlan(planId);
+  if (!p) return;
+  plLines = (p.lines || []).map((l) => Object.assign({}, l));
+  if (!plLines.length) plLines = [{ id: uid(), name: '', unitPrice: '', qty: '', unit: '', amount: 0, cat: p.cat || 'need', sub: p.sub || '' }];
+  const post = (p.rows || []).reduce((s, r) => s + rowTotal(r), 0);
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${icon('receipt')} ${tr('اقلامِ «{n}»', { n: esc(p.title) })}</h2>
+    <div class="hint" style="margin-bottom:10px">${tr('قیمت‌ها نقدی‌اند؛ سود و پیش‌پرداخت و هر قسط به نسبتِ همین قیمت‌ها بین اقلام و پاکت‌ها پخش می‌شود. کم‌کردنِ قیمتِ یک قلم، سهمِ آن را از اقساطِ بعدی کم می‌کند؛ پس دادنِ پولِ یک قلم را از دکمهٔ همان قسط بزن.')}</div>
+    <div id="plLines"></div>
+    <button type="button" class="btn sm" style="margin:2px 0 8px" onclick="plAddLine()">${icon('plus')} ${tr('افزودن قلم')}</button>
+    <div class="hint" id="plLinesHint" style="margin-bottom:12px"></div>
+    <div class="hint" style="margin-bottom:12px">${tr('جمعِ بازپرداخت')} <b>${esc(fmt(post))}</b> · ${tr('قیمت نقدیِ اقلام')} <b>${esc(fmtShort(plLineSum(plLines)))}</b></div>
+    <button class="btn primary block" onclick="savePlanItems('${p.id}')">${tr('ذخیرهٔ اقلام')}</button>
+  `);
+  plRenderLines();
+}
+// کم‌کردنِ مبلغِ اقلام از اقساطِ باقی‌مانده: به نسبتِ مبلغِ هر ردیف، اول از اصل
+// و بعد از سود/جریمه؛ ردیف‌های پرداخت‌شده و ردیفِ پیش‌پرداخت دست نمی‌خورند.
+// اگر کم‌کردن از باقی‌ماندهٔ اقساط بیشتر شود، بقیه‌اش به پیش‌پرداخت برمی‌گردد.
+function reduceRemainingRows(p, amount) {
+  let left = Math.max(0, Math.round(amount * 100) / 100);
+  const rows = (p.rows || []).filter((r) => !r.paidISO && r.kind !== 'down');
+  const room = rows.reduce((s, r) => s + rowTotal(r), 0);
+  if (!(room > 0)) return reduceDownRow(p, left);
+  const budget = Math.round(Math.min(left, room) * 100) / 100;
+  let pot = budget;
+  // سهم هر ردیف از همان اول قطعی می‌شود؛ برداشت‌ها از همان سهم است (نه از سهمِ بقیه)
+  const shares = rows.map((r, k) => {
+    if (k === rows.length - 1) return Math.round(pot * 100) / 100;
+    const s2 = Math.round(budget * (rowTotal(r) / room) * 100) / 100;
+    pot = Math.round((pot - s2) * 100) / 100;
+    return s2;
+  });
+  rows.forEach((r, k) => {
+    let take = shares[k];
+    if (!(take > 0)) return;
+    const fromAmount = Math.min(r.amount || 0, take);
+    r.amount = Math.round(((r.amount || 0) - fromAmount) * 100) / 100;
+    take = Math.round((take - fromAmount) * 100) / 100;
+    const fromInt = Math.min(r.interest || 0, take);
+    r.interest = Math.round(((r.interest || 0) - fromInt) * 100) / 100;
+    take = Math.round((take - fromInt) * 100) / 100;
+    const fromPen = Math.min(r.penalty || 0, take);
+    r.penalty = Math.round(((r.penalty || 0) - fromPen) * 100) / 100;
+  });
+  left = Math.round((left - budget) * 100) / 100;
+  if (left > 0.005) reduceDownRow(p, left);
+  return Math.round((amount - left) * 100) / 100;
+}
+// پیش‌پرداختِ پرداخت‌نشده (تیک‌نخورده) هم اگر کم‌کردن از اقساط بیشتر بود کم می‌شود
+function reduceDownRow(p, amount) {
+  const d = (p.rows || []).find((r) => r.kind === 'down' && !r.paidISO);
+  if (!d || !(amount > 0)) return 0;
+  d.amount = Math.max(0, Math.round(((d.amount || 0) - amount) * 100) / 100);
+  return amount;
+}
+
+export function savePlanItems(planId) {
+  const p = findPlan(planId);
+  if (!p) return;
+  readPlLines();
+  const lines = plLines.map((l) => ({
+    id: l.id || uid(),
+    name: String(l.name || '').trim(),
+    amount: Math.round(plNum(l.amount) * 100) / 100,
+    cat: l.cat || 'need',
+    sub: l.sub || '',
+  })).filter((l) => l.name || l.amount > 0);
+  if (!lines.length) { toast(tr('دست‌کم یک قلم را با قیمت بنویس')); return; }
+  if (lines.some((l) => !l.name)) { toast(tr('نام هر قلم را بنویس')); return; }
+  const oldCash = plLineSum(p.lines || []);
+  p.lines = lines;
+  const newCash = plLineSum(lines);
+  // ارزان‌تر شدنِ اقلام = همان مبلغ از اقساطِ باقی‌مانده (به نسبت) کم می‌شود؛
+  // قسط‌های پرداخت‌شده دست نمی‌خورند (پولشان داده شده).
+  const cut = Math.round((oldCash - newCash) * 100) / 100;
+  let shaved = 0;
+  if (cut > 0.005 && !p.cancelled) shaved = reduceRemainingRows(p, cut);
+  for (const r of p.rows || []) syncRowTx(p, r);
+  p.cashPrice = newCash;
+  p.updatedAt = Date.now();
+  save();
+  closeModal();
+  render();
+  haptic(10);
+  toast(tr('اقلام ذخیره شد') + ' ✓' + (shaved > 0.005 ? ' · ' + tr('{v} از اقساطِ باقی‌مانده کم شد', { v: fmtShort(shaved) }) : ''));
+  openPlanDetail(p.id);
+}
+
+// یک قلم از همان قسطِ پرداخت‌شده پس داده شد: شیتِ برگشتِ قلم از فرمِ تراکنش‌ها می‌آید
+// (یک پیاده‌سازی برای فاکتورِ عادی و قسط)، ولی بعد از ثبت به جزئیاتِ همین طرح برمی‌گردیم.
+export function openItemRefund(planId, rowId) {
+  const p = findPlan(planId);
+  const r = p && (p.rows || []).find((x) => x.id === rowId);
+  const t = r && state.transactions.find((x) => x.id === r.txId);
+  if (!p || !r || !t) { toast(tr('این ردیف تراکنش ندارد')); return; }
+  if (!t.lines || !t.lines.length) { toast(tr('این قسط اقلام ندارد')); return; }
+  import('./forms.js').then((m) => m.openLineRefund(t.id, { planId: p.id }));
+  if (document.getElementById('plDetail')) closeModal();
+}
+
 // ── جزئیات یک طرح ──
 export function openPlanDetail(id) {
   const p = findPlan(id);
@@ -925,6 +1232,7 @@ export function openPlanDetail(id) {
       const parts = [];
       if (r.interest) parts.push((tr('سود') + ' ') + fmtShort(r.interest));
       if (r.penalty) parts.push((tr('جریمه') + ' ') + fmtShort(r.penalty));
+      if (p.lines && p.lines.length) parts.push(toFa(p.lines.length) + ' ' + tr('قلم'));
       const rt = state.transactions.find((x) => x.id === r.txId);
       const rBack = rt ? refundedInTxUnit(rt) : 0;
       const rFull = rt && isReversed(rt);
@@ -943,6 +1251,7 @@ export function openPlanDetail(id) {
           ${r.paidISO
             ? (canBack
               ? `<button class="btn sm" style="margin-top:4px;color:var(--green)" onclick="rowRefund('${p.id}','${r.id}')">${icon('refund')} ${tr('برگشت')}</button>
+                 ${(p.lines && p.lines.length) ? `<button class="btn sm" style="margin-top:4px;color:var(--orange)" onclick="openItemRefund('${p.id}','${r.id}')">${tr('یک قلم')}</button>` : ''}
                  <button class="btn sm" style="margin-top:4px" onclick="unpayRow('${p.id}','${r.id}')">${tr('لغو پرداخت')}</button>`
               : `<button class="btn sm" style="margin-top:4px" onclick="unpayRow('${p.id}','${r.id}')">${tr('لغو')}</button>`)
             : `<button class="btn sm primary" style="margin-top:4px" onclick="openPayRow('${p.id}','${r.id}')">${tr('پرداخت')}</button>`}
@@ -961,6 +1270,18 @@ export function openPlanDetail(id) {
     </div>
     <div class="pbar" style="margin:4px 0 6px"><div style="width:${pct}%"></div></div>
     <div class="small muted" style="display:flex;justify-content:space-between;margin-bottom:12px"><span>${tr('{a} از {b} قسط', { a: toFa(st.paid.length), b: toFa(st.rows.length) })}</span>${st.interestAll ? `<span>${tr('سود')} ${fmtShort(st.interestPaid)} ${tr('از')} ${fmtShort(st.interestAll)}</span>` : ''}<span>${toFa(pct)}${'٪'}</span></div>
+    ${(p.lines && p.lines.length) ? `<div class="item" style="background:var(--bg2);border-radius:12px;margin-bottom:10px;cursor:pointer" onclick="openPlanItems('${p.id}')">
+      <div class="ic" style="background:var(--orange-soft);color:var(--orange)">${icon('receipt')}</div>
+      <div class="mid">
+        <div class="t1">${tr('اقلام این خرید')} <span class="badge" style="color:var(--orange)">${toFa(p.lines.length)} ${tr('قلم')}</span></div>
+        <div class="t2">${tr('قیمت نقدی')} ${fmtShort(plLineSum(p.lines))}${p.cashPrice && Math.abs(p.cashPrice - plLineSum(p.lines)) > 0.5 ? ' · ' + tr('ثبت‌شده') + ' ' + fmtShort(p.cashPrice) : ''} · ${tr('هر قسط به نسبتِ اقلام پخش می‌شود')}</div>
+      </div>
+      <div class="amt-col"><button class="btn sm" onclick="event.stopPropagation();openPlanItems('${p.id}')">${icon('edit')} ${tr('اقلام')}</button></div>
+    </div>` : ''}
+    ${p.kind === 'purchase' && !(p.lines && p.lines.length) ? `<div class="hint" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;justify-content:space-between">
+      <span>${tr('می‌خواهی این خرید چند قلم داشته باشد تا هر قسط بین پاکت‌ها پخش شود؟')}</span>
+      <button class="btn sm" style="flex:0 0 auto" onclick="openPlanItems('${p.id}')">${icon('receipt')} ${tr('اقلام')}</button>
+    </div>` : ''}
     <div class="row" style="margin-bottom:12px">
       <button class="btn sm" style="flex:1" onclick="openRowEdit('${p.id}','')">${icon('plus')} ${tr('ردیف')}</button>
       <button class="btn sm" style="flex:1" onclick="openPlanForm(findPlan('${p.id}'))">${icon('edit')} ${tr('مشخصات')}</button>
@@ -1097,7 +1418,7 @@ export function renderInstallments() {
     </div>`;
     html += plans.map(planCard).join('');
   } else {
-    html += `<div class="empty"><span class="ib lg muted">${icon('calendar')}</span>${tr('وام یا خرید قسطی ثبت نکرده‌ای.')}<br>${tr('با دکمهٔ + بالا یا پایین صفحه شروع کن.')}<button type="button" class="btn sm primary" onclick="openPlanForm()">${icon('plus')} ${tr('ثبت وام / خرید قسطی')}</button></div>`;
+    html += `<div class="empty"><span class="ib lg muted">${icon('calendar')}</span>${tr('هنوز طرحی نداری.')}<br>${tr('وام را از همین‌جا بساز؛ خریدِ قسطی را از فرمِ تراکنش با دکمهٔ «قسطی است» ثبت کن.')}<button type="button" class="btn sm primary" onclick="openPlanForm()">${icon('plus')} ${tr('ثبت وام')}</button><button type="button" class="btn sm" onclick="openTxForm()">${icon('receipt')} ${tr('خریدِ قسطی')}</button></div>`;
   }
   box.innerHTML = html;
 }
@@ -1112,7 +1433,7 @@ export function installmentsSection() {
   return `<div class="divider"></div>
     <div class="card-head"><h3>${icon('calendar')} ${tr('اقساط')}</h3>${plans.length ? `<button type="button" class="small muted" style="background:none;border:0;font:inherit;color:inherit;text-decoration:underline dotted" onclick="openInstSchedule()">${tr('ماندهٔ کل')} ${fmtShort(remain)}</button>` : ''}</div>
     ${plans.length ? plans.map(planCard).join('') : `<div class="empty" style="padding:var(--sp-4)">${tr('وام یا خرید قسطی نداری.')}</div>`}
-    <button class="btn block" style="margin-bottom:12px" onclick="openPlanForm()">${icon('plus')} ${tr('وام / خرید قسطی جدید')}</button>`;
+    <button class="btn block" style="margin-bottom:12px" onclick="openPlanForm()">${icon('plus')} ${tr('وام جدید')}</button>`;
 }
 
 // ── کارت یادآوری خانه ──

@@ -3,7 +3,7 @@
 //   tx.sub / line.sub  → کلید زیرشاخه (اختیاری)
 //   state.titleMap[norm(title)] = { cat, sub, amt, n, at }   ← یادگیری از ثبت‌های قبلی
 import { t as tr } from './i18n.js';
-import { state, CATS, catById, isTransfer, isInvoice, isLoanTx, txAmountToman, spendRatio, catShare, catCarried } from './state.js';
+import { state, CATS, catById, isTransfer, isInvoice, isLoanTx, txAmountToman, spendRatio, invoiceLineRemain, catShare, catCarried } from './state.js';
 import { toFa, fmt, fmtShort, esc, pctSign } from './utils.js';
 import { curMonthKey, shiftMonth, monthLabel } from './jalali.js';
 import { icon } from './icons.js';
@@ -288,9 +288,11 @@ export function spendItems(mk, catId) {
     const keep = spendRatio(tx); // بخشی که پولش برنگشته
     if (!keep) continue;
     if (isInvoice(tx)) {
+      const k1 = txAmountToman(tx) / (tx.amount || 1); // پولِ حساب → تومان
+      const rem = invoiceLineRemain(tx);            // چه کسر از هر قلم برگشته
       for (const l of tx.lines || []) {
         if (catId && l.cat !== catId) continue;
-        items.push({ txId: tx.id, cat: l.cat, sub: l.sub || '', title: l.name || '', amount: (l.amount || 0) * (txAmountToman(tx) / (tx.amount || 1)) * keep, qty: parseFloat(l.qty) || 0, unit: l.unit || '', dateISO: tx.dateISO });
+        items.push({ txId: tx.id, cat: l.cat, sub: l.sub || '', title: l.name || '', amount: (rem.get(l.id) || 0) * k1, qty: parseFloat(l.qty) || 0, unit: l.unit || '', dateISO: tx.dateISO });
       }
     } else {
       if (catId && tx.cat !== catId) continue;
@@ -582,12 +584,15 @@ export function uncategorized(catId) {
     if (!keep) continue;
     if (isInvoice(tx)) {
       const k1 = txAmountToman(tx) / (tx.amount || 1); // نرخ ارز حساب → تومان
+      const rem = invoiceLineRemain(tx);
       for (const l of tx.lines || []) {
         if (l.sub || l.cat === 'loan' || (catId && l.cat !== catId)) continue;
+        const left = rem.get(l.id) || 0;
+        if (!(left > 0.005)) continue;
         const k = l.cat + '|' + titleKey(l.name);
         const e = m.get(k) || { key: k, cat: l.cat, title: l.name || tr('بدون عنوان'), n: 0, amount: 0 };
         e.n++;
-        e.amount += (l.amount || 0) * k1 * keep;
+        e.amount += left * k1;
         m.set(k, e);
       }
     } else {

@@ -24,6 +24,7 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - **Invoices**: one transaction with many line items (name, quantity, unit, unit price), each item assignable to its own pocket; the app checks that lines add up to the total.
 - **Transfers** between accounts, including cross‑currency transfers with a per‑transfer rate.
 - **Purchase refunds**: item never arrived, or the order was cancelled? Tap “Money came back” on that transaction and enter the amount, the account and the date. The purchase stays where it is (badged “Refunded”) and a refund row appears on the day the money landed; spending and the pocket drop by **exactly the refunded amount**, a refund never counts as income, and “Cancel this refund” puts everything back. Partial refunds work too (e.g. half the amount), and on an invoice the amount is spread across the line items proportionally.
+- **Multi-item installment purchases**: a purchase can have several items, each with its own cash price and pocket. Every installment and the down payment (and the markup) are shared between the pockets in proportion to the item prices, and each installment record is a real **invoice**, so reports, pockets and the monthly pocket ledger stay exact. In the transaction form, “Installment purchase” carries the current expense (single item or invoice) into the plan without deducting the full amount from the account at once. In the plan details, “Items” lets you review/edit them, and “One item” on a paid installment refunds just that item (only that item’s spending and pocket are reduced). Lowering an item’s price reduces its share of the remaining installments. Older plans without items keep working exactly as before.
 - **Cancelling an installment purchase**: changed your mind, or returned the goods? Tap “Cancel” in the plan details and enter the amount, the account and the date. One refund record is saved per paid installment on its own day (the amount is shared proportionally, so each month’s spending is corrected exactly) and the remaining installments are called off: they leave the installment balance, the due list, the reminders and the month‑by‑month plan. The installments you already paid stay in the history, “Restore plan” puts everything back, and each row also has its own “Refund” button for a partial return.
 - Swipe a row to delete or edit, long‑press to repeat; “what if you hadn’t spent this?” reflection note for Waste items.
 - **Photo import** (optional, uses your own Google Gemini API key): photograph a handwritten list or a receipt and get transactions/invoice lines pre‑filled for review. Requests go to Google directly first and fall back to the app’s bridge; both routes are tried on every attempt, and the error message says which one refused and why. Settings → “Read receipts from photos” → “Test connection” reports the state of both routes.
@@ -115,7 +116,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.42.0` (root) / `2.42.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.43.0` (root) / `2.43.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

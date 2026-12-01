@@ -34,7 +34,7 @@ import {
   accountGroups, activeAccounts, archivedAccounts,
   displayTxs,
   institutionOf, baseCur, rateOf, incomeIn,
-  isRefundTx, isReversed, refundedToman, refundedInTxUnit } from './state.js';
+  isRefundTx, isReversed, refundedToman, refundedInTxUnit, invoiceLineRemain } from './state.js';
 import { t as tr } from './i18n.js';
 import { titleChipsHtml, subChipsHtml, lookupTitle, learnTitle, subsFor, subLabel, subTotals } from './subs.js';
 import { pickSub } from './subsui.js';
@@ -332,6 +332,7 @@ export function openTxForm(tx, opts) {
     <div class="field"><label>${tr('از کدام حساب؟')}</label>
       ${apickHtml({ id: 'txAccount', selected: selectedAccountId, onchange: 'syncTxAmountLabel()' })}
     </div>
+    <button type="button" class="btn block" id="txInstallBtn" style="margin:-2px 0 12px;${type === 'in' || isEdit ? 'display:none' : ''}" onclick="txToInstallmentPlan()">${icon('calendar')} ${tr('قسطی است')} <span class="small muted">· ${tr('این خرید را با اقساط ثبت کن')}</span></button>
     <div class="row" style="flex-wrap:nowrap">
       <div class="field col" style="min-width:0"><label>${tr('تاریخ')}</label>
         <input class="input" id="txDate" type="date" value="${tx ? tx.dateISO : pre.dateISO || todayISO()}">
@@ -351,6 +352,7 @@ export function openTxForm(tx, opts) {
     <button type="button" class="btn primary block" id="txNextBtn" onclick="txNext()">${type === 'in' ? (isEdit ? tr('ذخیره تغییرات') : tr('ثبت')) : tr('ادامه') + ' ←'}</button>
     ${isEdit && isReversed(tx) ? `<div class="hint" style="margin-top:8px;color:var(--green)">${icon('refund')} ${tr('پولِ این خرید کامل برگشته؛ دیگر خرج حساب نمی‌شود.')}</div>` : ''}
     ${isEdit && canRefund(tx) ? `<button class="btn block" style="margin-top:8px" onclick="openRefundForm('${tx.id}')">${icon('refund')} ${refundedToman(tx) > 0 ? tr('برگشتِ پول (ادامه)') : tr('پولش برگشت')}</button>` : ''}
+    ${isEdit && isInvoice(tx) && canRefund(tx) ? `<button class="btn block" style="margin-top:8px" onclick="openLineRefund('${tx.id}')">${icon('receipt')} ${tr('پس دادنِ یک قلم از این فاکتور')}</button>` : ''}
     ${isEdit ? `<button class="btn danger block" style="margin-top:8px" onclick="delTx('${tx.id}')">${txMode === 'invoice' ? tr('حذف این فاکتور') : tr('حذف این تراکنش')}</button>` : ''}
     </div>
     <div id="txStep2" style="display:none">
@@ -367,6 +369,7 @@ export function openTxForm(tx, opts) {
       <label>${tr('اگر این خرج را نمی‌کردی، چه می‌شد؟')}</label>
       <textarea class="input" id="txReflect" placeholder="${tr('مثلاً: می‌توانستم همان پول را پس‌انداز کنم...')}">${tx && tx.reflect ? esc(tx.reflect) : ''}</textarea>
     </div>
+      <button type="button" class="btn block" id="txInstallBtn2" style="margin-bottom:10px;${type === 'in' || isEdit ? 'display:none' : ''}" onclick="txToInstallmentPlan()">${icon('calendar')} ${tr('قسطی است')} <span class="small muted">· ${tr('این خرید را با اقساط ثبت کن')}</span></button>
       <button class="btn primary block" onclick="saveTx()">${isEdit ? tr('ذخیره تغییرات') : tr('ثبت')}</button>
     </div>
   `);
@@ -498,6 +501,10 @@ function applyTxModeUi() {
   const nb = document.getElementById('txNextBtn');
   if (nb) nb.textContent = !isOut ? (editingTxId ? tr('ذخیره تغییرات') : tr('ثبت')) : tr('ادامه') + ' ←';
   if (!isOut) txBack();
+  ['txInstallBtn', 'txInstallBtn2'].forEach((id) => {
+    const ci = document.getElementById(id);
+    if (ci) ci.style.display = !isOut || editingTxId ? 'none' : '';
+  });
   const unitWrap = document.getElementById('txUnitWrap');
   const catWrap = document.getElementById('txCatWrap');
   const invWrap = document.getElementById('txInvoiceWrap');
@@ -1393,6 +1400,68 @@ export function addRemainderLine() {
   renderTxLines();
 }
 
+// «قسطی است»: این خرید را با جدولِ اقساط ثبت کن. خودِ تراکنش ذخیره نمی‌شود
+// (وگرنه کل مبلغ یک‌جا از حساب می‌رفت و با هر قسط دوباره حساب می‌شد)؛ فقط عنوان،
+// حساب و اقلام به فرمِ خریدِ قسطی می‌روند تا مدت/پیش‌پرداخت/مبلغ قسط را بنویسی.
+export function txToInstallmentPlan() {
+  const typeBtn = document.querySelector('#txTypeSeg button.on');
+  if (!typeBtn || typeBtn.dataset.t !== 'out') { toast(tr('فقط خرج را می‌شود قسطی کرد')); return; }
+  const title = ((document.getElementById('txNote') || {}).value || '').trim();
+  const accountId = (document.getElementById('txAccount') || {}).value || '';
+  const dateISO = (document.getElementById('txDate') || {}).value || todayISO();
+  let lines = [];
+  const goStep2 = () => {
+    const s2 = document.getElementById('txStep2');
+    if (s2 && s2.style.display === 'none') { txNext(); return true; }
+    return false;
+  };
+  if (txMode === 'invoice') {
+    readDraftLinesFromDom();
+    lines = draftLines
+      .map((l) => ({
+        id: uid(),
+        name: String(l.name || '').trim(),
+        amount: Math.round(lineNet(l) * 100) / 100,
+        qty: parseFloat(l.qty) || 1,
+        unitPrice: parseFloat(l.unitPrice) || lineNet(l),
+        unit: String(l.unit || '').trim(),
+        cat: l.cat || 'need',
+        sub: l.sub || '',
+      }))
+      .filter((l) => l.amount > 0);
+    if (!lines.length) { toast(tr('اول دست‌کم یک قلم با مبلغ بنویس')); return; }
+    const missing = lines.find((l) => !l.cat);
+    if (missing) {
+      goStep2();
+      toast(tr('پاکت «{n}» را انتخاب کن، بعد دوباره «قسطی است» را بزن', { n: missing.name || tr('قلم') }));
+      return;
+    }
+  } else {
+    const p = parseFloat((document.getElementById('txUnitPrice') || {}).value) || 0;
+    const q = parseFloat((document.getElementById('txQty') || {}).value) || 0;
+    const amount = p > 0 && q > 0 ? p * q : parseFloat((document.getElementById('txAmount') || {}).value) || 0;
+    if (!(amount > 0)) { toast(tr('مبلغ را درست وارد کن')); return; }
+    const chip = document.querySelector('#txCats .chip.on');
+    if (!chip) {
+      goStep2();
+      toast(tr('پاکت این خرج را انتخاب کن، بعد دوباره «قسطی است» را بزن'));
+      return;
+    }
+    lines = [{
+      id: uid(),
+      name: title || tr('خریدِ قسطی'),
+      amount: Math.round(amount * 100) / 100,
+      qty: q > 0 ? q : 1,
+      unitPrice: p > 0 ? p : amount,
+      unit: ((document.getElementById('txUnit') || {}).value || '').trim(),
+      cat: chip.dataset.cat,
+      sub: txSub || '',
+    }];
+  }
+  import('./installments.js').then((m) => m.openPlanForm(null, { prefill: { lines, title: title || tr('خریدِ قسطی'), accountId, dateISO, cat: lines[0].cat } }));
+  toast(tr('اقلام به جدولِ اقساط رفتند؛ مدت و پیش‌پرداخت را بنویس') + ' ←');
+}
+
 export function saveTx() {
   const onBtn = document.querySelector('#txTypeSeg button.on');
   if (!onBtn) {
@@ -1995,6 +2064,95 @@ export function saveRefund() {
   haptic(10);
   toast((prev ? tr('برگشت ویرایش شد') : tr('برگشت ثبت شد')) + ' ✓');
   returnAfterTx();
+}
+
+// پس دادنِ پولِ یک قلم: سندِ برگشت با refundLine به همان قلم بسته می‌شود، پس فقط
+// همان قلم از خرج و پاکتِ خودش کم می‌شود (هم برای فاکتورِ عادی، هم برای قسط).
+let lineRefundCtx = null;
+let lineRefundPlan = '';
+export function openLineRefund(txId, opts) {
+  const t = txById(txId);
+  if (!t || !isInvoice(t)) { toast(tr('این فاکتور اقلام ندارد')); return; }
+  const rem = invoiceLineRemain(t);
+  const opts2 = t.lines.map((l) => ({ l, left: rem.get(l.id) || 0 })).filter((x) => x.left > 0.005);
+  if (!opts2.length) { toast(tr('همهٔ اقلامِ این فاکتور برگشت خورده‌اند')); return; }
+  lineRefundCtx = { txId: t.id, lineId: opts2[0].l.id };
+  lineRefundPlan = (opts && opts.planId) || '';
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${icon('refund')} ${tr('پس دادنِ یک قلم')}</h2>
+    <div class="hint" style="margin-bottom:10px">${tr('فقط همان قلم از خرج و پاکتِ خودش کم می‌شود؛ بقیهٔ اقلام و بقیهٔ اقساط سرِ جایشان می‌مانند.')}</div>
+    <div class="field"><label>${tr('کدام قلم برگشت؟')}</label>
+      <select class="input" id="piLine" onchange="piLineChanged()">
+        ${opts2.map((x) => `<option value="${x.l.id}">${esc(x.l.name || tr('قلم'))} · ${esc(fmtShort(x.left))}</option>`).join('')}
+      </select></div>
+    <div class="field"><label>${tr('چقدر برگشت؟')}</label>
+      <input class="input" id="piAmount" type="number" step="any" inputmode="decimal" value="${Math.round(rem.get(opts2[0].l.id) * 100) / 100}">
+      <div class="hint" id="piHint" style="margin-top:6px"></div></div>
+    <div class="field"><label>${tr('به کدام حساب برگشت؟')}</label>
+      ${apickHtml({ id: 'piAcc', selected: t.accountId, compact: true, title: tr('به کدام حساب برگشت؟') })}</div>
+    <div class="row" style="flex-wrap:nowrap">
+      <div class="field col" style="min-width:0"><label>${tr('تاریخِ برگشت')}</label><input class="input" id="piDate" type="date" value="${todayISO()}"></div>
+      <div class="field" style="flex:0 0 34%"><label>${tr('ساعت (اختیاری)')}</label><input class="input" id="piTime" type="time" dir="ltr" value="" placeholder="${tr('الان')}"></div>
+    </div>
+    <button class="btn primary block" onclick="saveLineRefund()">${icon('check')} ${tr('ثبتِ برگشتِ همین قلم')}</button>
+  `);
+  piLineChanged();
+}
+export function piLineChanged() {
+  const ctx = lineRefundCtx;
+  const t = ctx && txById(ctx.txId);
+  const sel = document.getElementById('piLine');
+  if (!ctx || !t || !sel) return;
+  ctx.lineId = sel.value;
+  const left = invoiceLineRemain(t).get(ctx.lineId) || 0;
+  const amt = document.getElementById('piAmount');
+  if (amt) amt.value = String(Math.round(left * 100) / 100);
+  const h = document.getElementById('piHint');
+  if (h) h.textContent = tr('حداکثر {v} از این قلم مانده است.', { v: fmt(left) });
+}
+export function saveLineRefund() {
+  const ctx = lineRefundCtx;
+  const t = ctx && txById(ctx.txId);
+  if (!ctx || !t) { closeModal(); return; }
+  const left = invoiceLineRemain(t).get(ctx.lineId) || 0;
+  const amt = parseFloat((document.getElementById('piAmount') || {}).value);
+  if (!(amt > 0)) { toast(tr('مبلغِ برگشت را بنویس')); return; }
+  if (amt > left + 1e-6) { toast(tr('از ماندهٔ همین قلم بیشتر است')); return; }
+  const accId = (document.getElementById('piAcc') || {}).value || t.accountId;
+  const dateISO = (document.getElementById('piDate') || {}).value || todayISO();
+  const time = String(((document.getElementById('piTime') || {}).value || '')).slice(0, 5) || nowHM();
+  const line = (t.lines || []).find((l) => l.id === ctx.lineId);
+  const pRate = acctRate(t.accountId);
+  const aRate = acctRate(accId);
+  state.transactions.push({
+    id: uid(),
+    refund: true,
+    refundOf: t.id,
+    refundLine: ctx.lineId,
+    type: 'in',
+    cat: null,
+    amount: Math.round(((amt * pRate) / aRate) * 100) / 100,
+    accountId: accId,
+    dateISO,
+    time,
+    month: monthOfISO(dateISO),
+    note: tr('پس دادنِ {n}', { n: (line && line.name) || tr('قلم') }),
+    updatedAt: Date.now(),
+  });
+  rememberAccount(accId);
+  save();
+  closeModal();
+  render();
+  haptic(10);
+  toast(tr('برگشتِ همین قلم ثبت شد') + ' ✓');
+  const back = lineRefundPlan;
+  lineRefundPlan = '';
+  if (back) {
+    const p = state.installments.find((x) => x.id === back);
+    if (p) { p.updatedAt = Date.now(); save(); }
+    import('./installments.js').then((m) => m.openPlanDetail(back));
+  }
 }
 
 // زدن روی ردیفِ برگشت: چه خریدی، چقدر، و لغو/ویرایش

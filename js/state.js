@@ -407,6 +407,56 @@ export function isReversed(t) {
   const r = refundedToman(t);
   return r > 0 && r >= txAmountToman(t) - 0.5;
 }
+// ── برگشتِ پولِ یک قلمِ فاکتور ────────────────────────────────────────────
+// سندِ برگشتی که «refundLine» دارد فقط همان قلم را کم می‌کند؛ برگشتِ بی‌قلم
+// (مثلِ «پولش برگشت» یا انصراف از خریدِ قسطی) به نسبتِ مبلغِ اقلام بین همان‌ها پخش می‌شود.
+// خروجی: Map(شناسهٔ قلم → مبلغِ برگشته به پولِ خودِ تراکنش)
+export function invoiceLineRefunds(t) {
+  const byLine = new Map();
+  if (!isInvoice(t)) return byLine;
+  const pRate = rateOf((accountById(t.accountId) || {}).currency) || 1;
+  let general = 0;
+  for (const r of refundsOf(t).txs) {
+    const ra = accountById(r.accountId);
+    const v = ((r.amount || 0) * (rateOf(ra ? ra.currency : baseCur()) || 1)) / pRate;
+    const line = r.refundLine && t.lines.find((l) => l.id === r.refundLine);
+    if (line) {
+      const cap = Number(line.amount) || 0;
+      const had = byLine.get(line.id) || 0;
+      const take = Math.min(Math.max(0, cap - had), v);
+      byLine.set(line.id, had + take);
+      if (v > take) general += v - take; // بیشتر از خودِ قلم نمی‌شود
+    } else general += v;
+  }
+  // پخشِ برگشتِ عام بینِ اقلام، به نسبتِ جایِ باقی‌ماندهٔ هر قلم (سقف = خودِ قلم)
+  let left = general;
+  for (let pass = 0; pass < 4 && left > 0.005; pass++) {
+    const rows = t.lines.filter((l) => (Number(l.amount) || 0) - (byLine.get(l.id) || 0) > 0.005);
+    if (!rows.length) break;
+    const roomSum = rows.reduce((s, l) => s + ((Number(l.amount) || 0) - (byLine.get(l.id) || 0)), 0);
+    let given = 0;
+    rows.forEach((l, k) => {
+      const room = (Number(l.amount) || 0) - (byLine.get(l.id) || 0);
+      const want = k === rows.length - 1 ? left - given : Math.round(left * (room / roomSum) * 100) / 100;
+      const take = Math.min(room, Math.max(0, want));
+      if (take > 0) { byLine.set(l.id, (byLine.get(l.id) || 0) + take); given += take; }
+    });
+    left = Math.max(0, left - given);
+  }
+  return byLine;
+}
+// چقدر از هر قلمِ فاکتور هنوز خرج حساب می‌شود (به پولِ خودِ تراکنش)
+export function invoiceLineRemain(t) {
+  const ref = invoiceLineRefunds(t);
+  const out = new Map();
+  for (const l of t.lines || []) out.set(l.id, Math.max(0, Math.round(((Number(l.amount) || 0) - (ref.get(l.id) || 0)) * 100) / 100));
+  return out;
+}
+export function lineRemainingInTx(t, line) {
+  if (!isInvoice(t) || !line) return 0;
+  return invoiceLineRemain(t).get(line.id) || 0;
+}
+
 // چه کسری از این خرج هنوز سرِ جایش است (برگشتِ جزئی = کمتر از یک)
 export function spendRatio(t) {
   if (!t || t.type !== 'out' || isTransfer(t) || isLoanTx(t)) return 1;
@@ -498,7 +548,8 @@ export function spentIn(mk) {
     if (!keep) continue;
     if (isInvoice(t)) {
       const rate = rateOf(accountById(t.accountId)?.currency);
-      for (const line of t.lines) if (line.cat !== LOAN_CAT) s += (line.amount || 0) * rate * keep;
+      const rem = invoiceLineRemain(t);
+      for (const line of t.lines) if (line.cat !== LOAN_CAT) s += (rem.get(line.id) || 0) * rate;
     } else if (!isLoanTx(t)) {
       s += txAmountToman(t) * keep;
     }
@@ -535,8 +586,10 @@ export function catSpent(mk, catId) {
     const keep = spendRatio(t);
     if (!keep) continue;
     if (isInvoice(t)) {
+      const rate = rateOf(accountById(t.accountId)?.currency);
+      const rem = invoiceLineRemain(t);
       for (const line of t.lines) {
-        if (line.cat === catId) s += (line.amount || 0) * rateOf(accountById(t.accountId)?.currency) * keep;
+        if (line.cat === catId) s += (rem.get(line.id) || 0) * rate;
       }
     } else if (t.cat === catId) {
       s += txAmountToman(t) * keep;
@@ -566,19 +619,22 @@ export function pocketItems(mk, catId) {
     if (t.type !== 'out') continue;
     const keep = spendRatio(t);
     if (isInvoice(t)) {
+      const rem = invoiceLineRemain(t);
       for (const line of t.lines) {
         if (line.cat !== catId) continue;
+        const gross = Number(line.amount) || 0;
+        const left = rem.get(line.id) || 0;
         items.push({
           txId: t.id,
-          amount: (line.amount || 0) * keep,
+          amount: left,
           title: line.name || 'قلم فاکتور',
           dateISO: t.dateISO,
           time: t.time || '',
           accountId: t.accountId,
           invoice: true,
-          gross: line.amount || 0,
-          refunded: keep < 1 ? (line.amount || 0) * (1 - keep) : 0,
-          reversed: keep === 0,
+          gross,
+          refunded: Math.max(0, gross - left),
+          reversed: gross > 0 && left < 0.005,
         });
       }
     } else if (t.cat === catId) {

@@ -475,6 +475,9 @@ body.locked{overflow:hidden}
 .theme-swatch.on{border-color:var(--accent)}
 .theme-dot{width:24px;height:24px;border-radius:50%;flex-shrink:0}
 .inv-line{background:var(--card2);border-radius:var(--r-md);padding:var(--sp-3);margin-bottom:var(--sp-2)}
+/* اقلامِ خریدِ قسطی: همان کارتِ فاکتور + مبلغِ نقدی/کم‌کردن */
+.inv-line .row{flex-wrap:wrap}
+.inv-line .row>.col{flex:1 1 40%;min-width:0}
 
 /* ═══ تنظیمات ═══ */
 /* تیترِ گروه در تنظیمات: «برنامه / داده‌ها / پول / ابزار» */
