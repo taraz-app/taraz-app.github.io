@@ -165,7 +165,7 @@ function debtPaintCur() {
   debtPaintConv(cur);
 }
 // هر وقت مبلغ/واحد عوض شد، معادلِ حساب هم تازه شود
-export function debtPaintConv(cur) {
+function debtPaintConv(cur) {
   const conv = document.getElementById('dCurConvHint');
   if (!conv) return;
   const accSel = document.getElementById('dAccount');
@@ -318,6 +318,12 @@ export function saveDebt() {
   const accountId = accSel && accSel.value && accountById(accSel.value) ? accSel.value : '';
   const currency = debtCurFromForm();
   if (currency && !allCurrencies().includes(currency)) addCustomCurrency(currency);
+  // واحد با واحدِ حساب یکی نیست و نرخ هم نیست: تبدیل ممکن نیست، پس ذخیره نکن
+  const selAcc = accountId ? accountById(accountId) : null;
+  if (selAcc && selAcc.currency !== currency && !rateOf(currency)) {
+    toast(tr('نرخ {c} ثبت نشده؛ اول نرخ روز را بگذار تا از حساب اعمال شود.', { c: curName(currency) }));
+    return;
+  }
   const stamp = Date.now();
   if (editingDebtId) {
     const d = allDebts().find((x) => x.id === editingDebtId);
@@ -614,6 +620,11 @@ export function addDebtPayment(id) {
   if (amount > debtRemaining(d) + 0.000001) {
     debtPayPreview();
     return toast(tr('از مانده بیشتر است؛ ماندهٔ فعلی {r} — اگر می‌خواهی کمتر بدهی، مبلغ را کامل پاک کن و عدد دلخواه را بنویس.', { r: fmt(debtRemaining(d)) }));
+  }
+  const payAccId = document.getElementById('spAcc').value || '';
+  const payAcc = payAccId ? accountById(payAccId) : null;
+  if (payAcc && payAcc.currency !== debtCurrency(d) && !rateOf(debtCurrency(d))) {
+    return toast(tr('نرخ {c} ثبت نشده؛ اول نرخ روز را بگذار تا پرداخت از حساب کم شود.', { c: curName(debtCurrency(d)) }));
   }
   d.payments.push({
     id: uid(),

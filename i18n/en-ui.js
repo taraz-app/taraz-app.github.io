@@ -1111,4 +1111,6 @@ export default {
   'این مبلغ از حسابِ «{n}» به {v} {c} ثبت می‌شود.': 'This amount will be recorded on “{n}” as {v} {c}.',
   'نرخ {c} ثبت نشده؛ برای اتصال به حسابِ «{n}» اول نرخ را بگذار.': "{c} rate isn't set; add the rate before linking to “{n}”.",
   'با انتخاب حساب، واحد خودکار همان واحدِ حساب می‌شود؛ بدونِ حساب هم می‌توانی واحد را دستی عوض کنی.': 'Picking an account sets the unit from that account; without an account you can still change the unit by hand.',
+  'نرخ {c} ثبت نشده؛ اول نرخ روز را بگذار تا از حساب اعمال شود.': "The {c} rate isn't set; add today's rate first so it can be posted to the account.",
+  'نرخ {c} ثبت نشده؛ اول نرخ روز را بگذار تا پرداخت از حساب کم شود.': "The {c} rate isn't set; add today's rate first so the payment can be taken from the account.",
 };

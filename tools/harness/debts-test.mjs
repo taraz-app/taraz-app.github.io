@@ -104,6 +104,8 @@ check('هشدارِ نرخ برای واحدِ بدونِ نرخ دیده می�
 debts.saveDebt();
 check('بدونِ نرخ تراکنشی ساخته نمی‌شود', txs().length === before, String(txs().length - before));
 check('مورد سرِ جایش می‌ماند', !!st.state.debts.find((x) => x.id === 'd3'));
+check('پیامِ روشن برای گذاشتنِ نرخ می‌آید', app.toasts().some((t) => /نرخ/.test(t)), app.toasts().join(' | '));
+check('فرم باز می‌ماند تا کاربر نرخ را بگذارد', !!$('dAmount'));
 
 // ── ۶. سازگاری: رکوردِ قدیمی بدونِ currency از حساب پیروی می‌کند ──────────
 st.state.debts.push({ id: 'd4', person: 'قدیمی', amount: 500000, kind: 'in', accountId: 'a1', payments: [], createdISO: isoOf(M0, 5), dueISO: isoOf(M0, 19), note: '', updatedAt: Date.now() });
