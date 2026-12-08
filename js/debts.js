@@ -411,7 +411,8 @@ function upsertLinkedTx(existingId, d, phase) {
   let t = existingId ? state.transactions.find((x) => x.id === existingId) : null;
   const acc = accountById(d.accountId);
   const conv = inAccountUnit(d, d.amount, acc);
-  if (conv == null) { removeTx(existingId); return null; } // نرخ ندارد: بدونِ تراکنش می‌ماند
+  // نرخ ندارد: تراکنشِ قبلی دست‌نخورده می‌ماند (پاک‌کردنِ سندِ کاربر بدتر از ماندنِ مبلغِ قبلی است)
+  if (conv == null) return existingId || null;
   const payload = {
     amount: conv,
     accountId: d.accountId,
@@ -453,7 +454,7 @@ function paymentTx(d, pay) {
   let t = pay.txId ? state.transactions.find((x) => x.id === pay.txId) : null;
   const sp = paymentSplit(d, pay);
   const conv = inAccountUnit(d, pay.amount, acc);
-  if (conv == null) { removeTx(pay.txId); pay.txId = null; return; }
+  if (conv == null) return; // نرخ ندارد: پرداخت بدونِ تغییر می‌ماند
   const spP = inAccountUnit(d, sp.principal, acc) || 0;
   const spI = Math.round((conv - spP) * 100) / 100;
   const payload = {
