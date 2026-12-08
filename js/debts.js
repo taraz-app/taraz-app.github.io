@@ -3,7 +3,7 @@ import { esc, fmt, fmtShort, store, toast, uid, todayISO, nowHM, toFa, infoTip }
 import { fmtDate, monthOfISO } from './jalali.js';
 import { closeModal, openModal, askConfirm } from './modal.js';
 import { render } from './view.js';
-import { save, state, accountById, rateOf, LOAN_CAT, CATS, baseCur, curName } from './state.js';
+import { save, state, accountById, rateOf, LOAN_CAT, CATS, baseCur, curName, allCurrencies, addCustomCurrency } from './state.js';
 import { subChipsHtml } from './subs.js';
 import { pickSub } from './subsui.js';
 import { overdueInstallments } from './installments.js';
@@ -112,8 +112,79 @@ function accountOptionsHtml(selectedId) {
   });
 }
 
+const CUSTOM_CUR = '__custom__';
+// آیا کاربر واحد را دستی عوض کرده؟ اگر بله، انتخابِ حساب دیگر رویش نمی‌نویسد
+let dCurManual = false;
+
+// واحد پولِ خودِ طلب/بدهی — مستقل از حساب. با حساب، پیش‌فرض همان واحدِ حساب است.
+function debtCurOptions(sel) {
+  return allCurrencies()
+    .map((c) => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(curName(c))}</option>`)
+    .join('') + `<option value="${CUSTOM_CUR}" ${sel && !allCurrencies().includes(sel) ? 'selected' : ''}>${tr('سایر (افزودن دستی…)')}</option>`;
+}
+// واحدِ انتخاب‌شده در فرم (دستی > لیست > واحدِ حساب > واحدِ پایه)
+function debtCurFromForm() {
+  const sel = document.getElementById('dCur');
+  const accSel = document.getElementById('dAccount');
+  const a = accSel && accSel.value ? accountById(accSel.value) : null;
+  if (!sel) return (a && a.currency) || baseCur();
+  if (sel.value === CUSTOM_CUR) {
+    const inp = document.getElementById('dCurCustom');
+    const v = inp ? String(inp.value || '').trim() : '';
+    return v || (a && a.currency) || baseCur();
+  }
+  return sel.value || (a && a.currency) || baseCur();
+}
+
+export function debtCurChanged() {
+  dCurManual = true;
+  const sel = document.getElementById('dCur');
+  const wrap = document.getElementById('dCurCustomWrap');
+  if (!sel) return;
+  if (wrap) wrap.style.display = sel.value === CUSTOM_CUR ? '' : 'none';
+  const inp = document.getElementById('dCurCustom');
+  if (sel.value === CUSTOM_CUR && inp) inp.focus();
+  debtPaintCur();
+}
+// برچسبِ مبلغ‌ها + هشدارِ «نرخ ثبت نشده» (بدونِ دست‌زدن به عددِ نوشته‌شده)
+function debtPaintCur() {
+  const cur = debtCurFromForm();
+  const lbl = document.getElementById('dAmountLbl');
+  if (lbl) lbl.textContent = tr('مبلغ') + ' (' + curName(cur) + ')';
+  const pb = document.getElementById('dPaybackCur');
+  if (pb) pb.textContent = curName(cur);
+  const hint = document.getElementById('dCurRateHint');
+  if (hint) {
+    const noRate = cur !== baseCur() && !rateOf(cur);
+    hint.style.display = noRate ? '' : 'none';
+    hint.innerHTML = noRate
+      ? icon('alert') + ' ' + tr('نرخ {c} ثبت نشده؛ این مورد در جمعِ کل نمی‌آید تا نرخ را بگذاری.', { c: esc(curName(cur)) }) +
+        ` <button type="button" class="btn sm" style="margin-inline-start:6px" onclick="openRateEdit('${esc(cur)}')">${tr('نرخ روز')}</button>`
+      : '';
+  }
+  debtPaintConv(cur);
+}
+// هر وقت مبلغ/واحد عوض شد، معادلِ حساب هم تازه شود
+export function debtPaintConv(cur) {
+  const conv = document.getElementById('dCurConvHint');
+  if (!conv) return;
+  const accSel = document.getElementById('dAccount');
+  const a = accSel && accSel.value ? accountById(accSel.value) : null;
+  const amt = parseFloat((document.getElementById('dAmount') || {}).value) || 0;
+  const c = cur || debtCurFromForm();
+  if (a && a.currency !== c && amt > 0) {
+    const r = rateOf(c);
+    const toAcc = r ? Math.round((amt * r) / rateOf(a.currency) * 100) / 100 : 0;
+    conv.style.display = '';
+    conv.innerHTML = r
+      ? tr('این مبلغ از حسابِ «{n}» به {v} {c} ثبت می‌شود.', { n: esc(a.name), v: esc(fmt(toAcc)), c: esc(curName(a.currency)) })
+      : tr('نرخ {c} ثبت نشده؛ برای اتصال به حسابِ «{n}» اول نرخ را بگذار.', { c: esc(curName(c)), n: esc(a.name) });
+  } else conv.style.display = 'none';
+}
+
 export function openDebtForm(d) {
   editingDebtId = d ? d.id : null;
+  dCurManual = !!(d && d.currency);
   dInterestSub = d ? d.interestSub || '' : '';
   const kind = d ? d.kind : 'in';
   const accId = d ? d.accountId || '' : lastDebtAccountId();
@@ -139,10 +210,19 @@ export function openDebtForm(d) {
       ${accountOptionsHtml(accId)}
       <div class="hint" style="margin-top:6px">${tr('با انتخاب حساب، مبلغ خودکار از حساب کم/به آن اضافه می‌شود و در پاکت «قرض / امانت» می‌نشیند — نه در خرج یا درآمد ماه. حساب تسویه را موقع تسویه جدا انتخاب می‌کنی (می‌تواند فرق کند).')}</div>
     </div>
-    <div class="field"><label id="dAmountLbl">${tr('مبلغ')} (${curName(acc ? acc.currency : baseCur())})</label>
+    <div class="field"><label>${tr('واحد پول')}</label>
+      <select class="input" id="dCur" onchange="debtCurChanged()">${debtCurOptions((d && d.currency) || (acc ? acc.currency : baseCur()))}</select>
+      <div id="dCurCustomWrap" style="display:none;margin-top:8px">
+        <input class="input" id="dCurCustom" placeholder="${tr('مثلاً لیره')}" value="${d && d.currency && !allCurrencies().includes(d.currency) ? esc(d.currency) : ''}" onchange="debtCurChanged()">
+      </div>
+      ${d ? '' : `<div class="hint" style="margin-top:6px">${tr('با انتخاب حساب، واحد خودکار همان واحدِ حساب می‌شود؛ بدونِ حساب هم می‌توانی واحد را دستی عوض کنی.')}</div>`}
+      <div class="hint" id="dCurRateHint" style="display:none;margin-top:6px;color:var(--orange)"></div>
+      <div class="hint" id="dCurConvHint" style="display:none;margin-top:6px"></div>
+    </div>
+    <div class="field"><label id="dAmountLbl">${tr('مبلغ')} (${curName((d && d.currency) || (acc ? acc.currency : baseCur()))})</label>
       <input class="input" id="dAmount" type="number" step="any" inputmode="decimal" min="0" placeholder="${tr('مثلاً 500000')}" value="${d ? d.amount : ''}" oninput="debtPaybackChanged()">
     </div>
-    <div class="field"><label>${tr('مبلغ بازپرداخت (اختیاری)')} ${infoTip(tr('اگر قرار است بیشتر از اصل برگردد (سود/بهره)، کل مبلغ بازپرداخت را بنویس. خالی = همان اصل.'))}</label>
+    <div class="field"><label>${tr('مبلغ بازپرداخت (اختیاری)')} <span id="dPaybackCur">${curName((d && d.currency) || (acc ? acc.currency : baseCur()))}</span> ${infoTip(tr('اگر قرار است بیشتر از اصل برگردد (سود/بهره)، کل مبلغ بازپرداخت را بنویس. خالی = همان اصل.'))}</label>
       <input class="input" id="dPayback" type="number" step="any" inputmode="decimal" min="0" placeholder="${tr('مثلاً 550000')}" value="${d && d.payback ? d.payback : ''}" oninput="debtPaybackChanged()">
       <div class="hint" id="dInterestHint" style="margin-top:6px"></div>
     </div>
@@ -167,6 +247,7 @@ export function openDebtForm(d) {
     <button class="btn primary block" onclick="saveDebt()">${d ? tr('ذخیره') : tr('ثبت')}</button>
     ${d ? `<button class="btn danger block" style="margin-top:8px" onclick="delDebt('${d.id}')">${tr('حذف')}</button>` : ''}
   `);
+  debtPaintCur();
   debtPaybackChanged();
 }
 
@@ -184,6 +265,7 @@ function lastInterestCat() {
 }
 // نمایش سود و (برای بدهی) انتخاب پاکت بهره — فقط وقتی بازپرداخت > اصل
 export function debtPaybackChanged() {
+  debtPaintConv();
   const amt = parseFloat((document.getElementById('dAmount') || {}).value) || 0;
   const pb = parseFloat((document.getElementById('dPayback') || {}).value) || 0;
   const onBtn = document.querySelector('#debtKindSeg button.on');
@@ -234,11 +316,13 @@ export function saveDebt() {
   const note = (document.getElementById('dNote').value || '').trim();
   const accSel = document.getElementById('dAccount');
   const accountId = accSel && accSel.value && accountById(accSel.value) ? accSel.value : '';
+  const currency = debtCurFromForm();
+  if (currency && !allCurrencies().includes(currency)) addCustomCurrency(currency);
   const stamp = Date.now();
   if (editingDebtId) {
     const d = allDebts().find((x) => x.id === editingDebtId);
     if (!d) return;
-    Object.assign(d, { person, amount, kind, dueISO, note, accountId, createdISO, time: timeIn || d.time || nowHM(), payback, interestCat, interestSub, phone, updatedAt: stamp });
+    Object.assign(d, { person, amount, kind, dueISO, note, accountId, currency, createdISO, time: timeIn || d.time || nowHM(), payback, interestCat, interestSub, phone, updatedAt: stamp });
     syncDebtTxs(d);
     toast(tr('ویرایش شد'));
   } else {
@@ -251,6 +335,7 @@ export function saveDebt() {
       dueISO,
       note,
       accountId,
+      currency,
       createdISO,
       time: timeIn || nowHM(),
       payback,
@@ -275,12 +360,29 @@ export function syncDebtAmountLabel() {
   const lbl = document.getElementById('dAmountLbl');
   if (!sel || !lbl) return;
   const a = accountById(sel.value);
-  lbl.textContent = tr('مبلغ') + ' (' + curName(a ? a.currency : baseCur()) + ')';
-  const inp = document.getElementById('dAmount');
-  if (inp) {
-    inp.dataset.cur = a ? a.currency : baseCur();
-    inp.dispatchEvent(new Event('input'));
+  const curSel = document.getElementById('dCur');
+  const custom = document.getElementById('dCurCustom');
+  const typedCustom = custom && String(custom.value || '').trim();
+  // انتخابِ حساب، واحد را با حساب هماهنگ می‌کند؛ ولی واحدِ دستی‌نوشته دست نمی‌خورد
+  if (curSel && !typedCustom && !dCurManual) {
+    const cur = a ? a.currency : baseCur();
+    if (allCurrencies().includes(cur)) curSel.value = cur;
+    const wrap = document.getElementById('dCurCustomWrap');
+    if (wrap) wrap.style.display = 'none';
   }
+  debtPaintCur();
+}
+
+// تبدیلِ مبلغِ یک مورد از واحدِ خودش به واحدِ یک حساب؛ اگر نرخ نباشد null
+// (انتقالِ پول همیشه از راهِ نرخ انجام می‌شود، همان‌طور که انتقال بین دو حساب کار می‌کند)
+function inAccountUnit(d, amount, acc) {
+  const own = debtCurrency(d);
+  const target = (acc && acc.currency) || baseCur();
+  if (own === target) return amount;
+  const from = rateOf(own);
+  const to = rateOf(target);
+  if (!from || !to) return null;
+  return Math.round(((amount * from) / to) * 100) / 100;
 }
 
 // ─── اتصال طلب/بدهی به تراکنش‌های پاکت قرض ────────────────────────────────
@@ -301,8 +403,11 @@ function upsertLinkedTx(existingId, d, phase) {
       : (tr('پس دادم به') + ' ') + who;
   const stamp = Date.now();
   let t = existingId ? state.transactions.find((x) => x.id === existingId) : null;
+  const acc = accountById(d.accountId);
+  const conv = inAccountUnit(d, d.amount, acc);
+  if (conv == null) { removeTx(existingId); return null; } // نرخ ندارد: بدونِ تراکنش می‌ماند
   const payload = {
-    amount: d.amount,
+    amount: conv,
     accountId: d.accountId,
     note: note + (d.note ? ' — ' + d.note : ''),
     dateISO,
@@ -341,8 +446,12 @@ function paymentTx(d, pay) {
   const note = (lent ? (tr('برگشت طلب از') + ' ') : (tr('پس دادم به') + ' ')) + who + (pay.note ? ' — ' + pay.note : '');
   let t = pay.txId ? state.transactions.find((x) => x.id === pay.txId) : null;
   const sp = paymentSplit(d, pay);
+  const conv = inAccountUnit(d, pay.amount, acc);
+  if (conv == null) { removeTx(pay.txId); pay.txId = null; return; }
+  const spP = inAccountUnit(d, sp.principal, acc) || 0;
+  const spI = Math.round((conv - spP) * 100) / 100;
   const payload = {
-    amount: pay.amount,
+    amount: conv,
     accountId: acc.id,
     note,
     dateISO: pay.dateISO,
@@ -360,14 +469,14 @@ function paymentTx(d, pay) {
   if (sp.interest > 0) {
     if (lent) {
       // طلب من: سود = درآمد؛ همان یک تراکنش با سهم سود روی خودش
-      payload.interest = sp.interest;
+      payload.interest = spI;
     } else {
       // بدهی من: یک تراکنش دو قلمی — اصل در پاکت قرض، بهره در پاکت انتخابی
       payload.kind = 'invoice';
       payload.cat = null;
       payload.lines = [];
-      if (sp.principal > 0) payload.lines.push({ id: pay.id + '_p', name: tr('اصل قرض'), unitPrice: sp.principal, qty: 1, unit: '', amount: sp.principal, cat: LOAN_CAT, sub: '', reflect: '' });
-      payload.lines.push({ id: pay.id + '_i', name: tr('بهرهٔ قرض'), unitPrice: sp.interest, qty: 1, unit: '', amount: sp.interest, cat: d.interestCat || 'need', sub: d.interestSub || '', reflect: '' });
+      if (spP > 0) payload.lines.push({ id: pay.id + '_p', name: tr('اصل قرض'), unitPrice: spP, qty: 1, unit: '', amount: spP, cat: LOAN_CAT, sub: '', reflect: '' });
+      payload.lines.push({ id: pay.id + '_i', name: tr('بهرهٔ قرض'), unitPrice: spI, qty: 1, unit: '', amount: spI, cat: d.interestCat || 'need', sub: d.interestSub || '', reflect: '' });
     }
   }
   if (t) Object.assign(t, payload);
@@ -384,7 +493,7 @@ function syncDebtTxs(d) {
   if (!d.accountId || !accountById(d.accountId)) {
     removeTx(d.txId);
     d.txId = null;
-  } else d.txId = upsertLinkedTx(d.txId, d, 'open');
+  } else d.txId = upsertLinkedTx(d.txId, d, 'open') || null;
   // هر پرداخت تسویه، حساب خودش را دارد
   for (const pay of d.payments) paymentTx(d, pay);
   d.settled = d.amount > 0 && debtPaid(d) >= debtTotal(d) - 0.000001;
@@ -549,8 +658,11 @@ function sortDebts(list) {
   });
 }
 
-// واحد پول یک مورد = واحد حسابش (بدون حساب → تومان)
-function debtCurrency(d) {
+// واحد پول یک مورد: واحدِ ثبت‌شده روی خودش؛ اگر نبود واحدِ حسابش؛ وگرنه واحدِ پایه.
+// (طرح‌های قدیمی currency ندارند و مثلِ قبل از حساب پیروی می‌کنند.)
+export function debtCurrency(d) {
+  const own = d && d.currency;
+  if (own) return own;
   const a = d.accountId && accountById(d.accountId);
   return (a && a.currency) || baseCur();
 }

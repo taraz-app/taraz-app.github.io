@@ -1,5 +1,5 @@
 export const FA = '۰۱۲۳۴۵۶۷۸۹';
-export const APP_VERSION = '2.43.0';
+export const APP_VERSION = '2.44.0';
 
 let faDigits = true;
 export function setFaDigits(on) {

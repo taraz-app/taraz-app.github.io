@@ -41,7 +41,7 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - **Accounts**: bank cards, cash, crypto, online wallets, grouped by institution; multi‑currency with per‑currency rates; opening balance; last‑4 digits.
 - **Picking an account in every form**: a mosaic of all accounts at the same tile size as before (bank logo + name + balance) that you swipe left and right to browse and tap to choose; the selected account sits first and the rest follow by how often you use them. The “All accounts” tile opens the full sheet with search (name/bank/last‑4) and grouping by institution. In an account‑to‑account transfer the source account does not appear in the destination list (and vice versa), and if a change would make the two sides the same, the other side moves to a different account automatically.
 - **Investments**: gold, property, car, crypto or anything with a quantity, buy price and current price; profit/loss overall and per asset.
-- **Debts & loans**: money you lent or borrowed, with due dates, partial payments (each payment is its own transaction), settlement to any account, reminders for upcoming/overdue items.
+- **Debts & loans**: money you lent or borrowed, with due dates, partial payments (each payment is its own transaction), settlement to any account, reminders for upcoming/overdue items. Each item keeps its own currency (a dollar loan needs no account at all); picking an account suggests that account’s unit, a unit you chose by hand stays, and the account is posted with the day’s rate.
 - **Installment plans**: bank loans (equal installments or monthly principal + periodic interest) and installment purchases (down payment + n × instalment vs. cash price). Editable schedule per row (amount, date, interest, penalty), one‑tap “paid” that creates the real transaction, overdue tracking, interest reporting, optional disbursement of the loan principal into an account.
 - Net worth (cash + investments) and obligations (open debts + unpaid installments) overview.
 
@@ -109,14 +109,14 @@ python3 -m http.server 8080
 
 - `transactions[]` — `{id,type:'out'|'in'|'transferOut'|'transferIn',cat,amount,accountId,dateISO,note,lines?,debtId?,planId?}`
 - `accounts[]`, `investments[]`, `budgets{ 'yyyy/mm': {amount} }`, `rates{ cur: rate }`
-- `debts[]` — `{…, payments:[{id,amount,dateISO,accountId,txId}]}`
+- `debts[]` — `{…, currency, payments:[{id,amount,dateISO,accountId,txId}]}`
 - `installments[]` — `{kind:'loan'|'purchase', mode, rows:[{dueISO,amount,interest,penalty,paidISO,txId}]}`
 
 All amounts are stored in the account’s own currency; the base currency is used only for totals.
 
 ## Version
 
-Current: `2.43.0` (root) / `2.43.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.44.0` (root) / `2.44.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

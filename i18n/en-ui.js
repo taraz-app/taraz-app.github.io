@@ -1106,4 +1106,9 @@ export default {
   'وام را از همین‌جا بساز؛ خریدِ قسطی را از فرمِ تراکنش با دکمهٔ «قسطی است» ثبت کن.': 'Create loans here; record an installment purchase from the transaction form with “Installment purchase”.',
   'ثبت وام': 'Add loan',
   'وام جدید': 'New loan',
+  'مثلاً لیره': 'e.g. Lira',
+  'نرخ {c} ثبت نشده؛ این مورد در جمعِ کل نمی‌آید تا نرخ را بگذاری.': "{c} rate isn't set, so this item stays out of the total until you add it.",
+  'این مبلغ از حسابِ «{n}» به {v} {c} ثبت می‌شود.': 'This amount will be recorded on “{n}” as {v} {c}.',
+  'نرخ {c} ثبت نشده؛ برای اتصال به حسابِ «{n}» اول نرخ را بگذار.': "{c} rate isn't set; add the rate before linking to “{n}”.",
+  'با انتخاب حساب، واحد خودکار همان واحدِ حساب می‌شود؛ بدونِ حساب هم می‌توانی واحد را دستی عوض کنی.': 'Picking an account sets the unit from that account; without an account you can still change the unit by hand.',
 };
