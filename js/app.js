@@ -227,7 +227,7 @@ import {
   openMembersSheet, famAddMember, famSaveMember, famEditMember, famSaveEdit,
   famRemoveMember, famDoRemove, famSetMe, famSelect, famOpenNoAccount,
   famAttachAccount, famDoAttach, famShareToggle, famConfirmAccountScope,
-  accountSharePreview,
+  accountSharePreview, famWeightChanged,
 } from './family.js';
 
 setRender(() => {
@@ -517,6 +517,7 @@ Object.assign(window, {
   famShareToggle,
   famConfirmAccountScope,
   accountSharePreview,
+  famWeightChanged,
   delTx,
   syncTxAmountLabel,
   setTxMode,

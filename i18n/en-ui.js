@@ -1172,7 +1172,6 @@ export default {
   'اعضای خانواده را اضافه کن تا خرجِ مشترک بین شما تقسیم شود و هرکس سهمِ واقعیِ خودش را ببیند.': 'Add family members so shared spending is split between you and everyone sees their own real cost.',
   'اعضای خانواده را اضافه کن تا خرجِ مشترک تقسیم شود.': 'Add family members so shared spending can be split.',
   'وزنِ هر کس تعیین می‌کند خرجِ مشترک بین چه کسانی و با چه نسبتی پخش شود.': 'Each person’s weight decides who shares the common spending and in what ratio.',
-  'وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد.': 'Enter each person’s weight; zero means no share.',
   'وصل به حساب': 'Link to account',
   'وصل به کدام حساب؟': 'Link to which account?',
   'ویرایشِ عضو': 'Edit member',
@@ -1202,4 +1201,10 @@ export default {
   'وضعیتِ دسترسی': 'Access',
   'پیش‌نمایشِ اثرِ این تغییر': 'Preview the effect of this change',
   'گزارشِ «هزینهٔ واقعیِ من»': '“My real cost” report',
+  '{p}٪ از این خرج': '{p}% of this expense',
+  'بدونِ سهم': 'No share',
+  'وزن {w} یعنی {p}٪ از خرجِ مشترک (مجموعِ وزن‌ها: {t}). این عدد نسبی است، نه درصد.': 'Weight {w} means {p}% of shared spending (total weight: {t}). This number is relative, not a percentage.',
+  'وزن باید بزرگ‌تر از صفر باشد.': 'Weight must be greater than zero.',
+  'وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد.': 'Enter each person’s weight; zero means no share.',
+  'وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد. این عدد نسبی است — مثلاً ۲ یعنی دو برابرِ کسی که وزنش ۱ است.': 'Enter each person’s weight; zero means no share. The number is relative — for example 2 means twice as much as someone with weight 1.',
 };

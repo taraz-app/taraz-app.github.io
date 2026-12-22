@@ -298,4 +298,69 @@ const faLeak = FAMILY_KEYS.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[
 check('ترجمهٔ انگلیسیِ خانواده فارسی ندارد', faLeak.length === 0, faLeak.join(' | '));
 check('کلیدِ تکراری در ترجمه‌ها نماند', new Set(Object.keys(enUi)).size === Object.keys(enUi).length);
 
+// ── ۱۶. واحدِ وزن: نسبی است، نه درصد و نه کسر ────────────────────────────
+check('وزن پیش‌فرض ۱ است', fam.addMember('تست', undefined).weight === 1);
+// همهٔ اعضای قبلی را پاک کن تا این بخش از صفر شروع شود
+for (const m of fam.members().slice()) fam.removeMember(m.id);
+check('اعضا پاک شدند', fam.members().length === 0, String(fam.members().length));
+check('پیش‌نمایشِ درصد برای وزنِ ۱ با یک عضو = ۱۰۰٪', fam.weightPctPreview('', 1) === 100, String(fam.weightPctPreview('', 1)));
+const w1 = fam.addMember('و۱', 2);
+const w2 = fam.addMember('و۲', 1);
+const w3 = fam.addMember('و۳', 1);
+// با سه عضوِ ۲ و ۱ و ۱ (مجموع ۴)، عضوِ تازه با وزنِ ۲ ⇒ ۲ از ۶ ⇒ ۳۳٪
+// چون با آمدنِ عضوِ جدید، سهمِ بقیه هم کم می‌شود — پیش‌نمایش باید همین را نشان دهد
+check('پیش‌نمایشِ عضوِ تازه، مجموعِ وزن‌های موجود را هم حساب می‌کند',
+  fam.weightPctPreview('', 2) === 33, String(fam.weightPctPreview('', 2)));
+check('پیش‌نمایشِ عضوِ تازه با وزنِ ۱', fam.weightPctPreview('', 1) === 20, String(fam.weightPctPreview('', 1)));
+check('مجموعِ وزن‌ها شاملِ وزنِ عضوِ تازه هم هست', fam.totalWeight('', 3) === 7, String(fam.totalWeight('', 3)));
+check('راهنمای وزنِ عضوِ تازه مجموعِ درست را می‌گوید', /مجموعِ وزن‌ها: ۷/.test(fam.weightHintText('', 3)), fam.weightHintText('', 3));
+// ویرایشِ وزنِ یک عضوِ موجود: وزنِ جدید جای وزنِ قبلی می‌نشیند (مجموع عوض نمی‌شود)
+check('پیش‌نمایشِ ویرایشِ یک عضو با وزنِ جدید', fam.weightPctPreview(w1.id, 4) === 67, String(fam.weightPctPreview(w1.id, 4)));
+check('مجموعِ وزن‌ها با وزنِ ویرایش‌شده حساب می‌شود', fam.totalWeight(w1.id, 4) === 6, String(fam.totalWeight(w1.id, 4)));
+// وزنِ اعشاری هم مجاز است
+check('وزنِ اعشاری پذیرفته می‌شود', fam.addMember('و۴', 0.5).weight === 0.5);
+check('پیش‌نمایشِ وزنِ اعشاری', fam.weightPctPreview('', 0.5) === 10, String(fam.weightPctPreview('', 0.5)));
+// وزنِ صفر در فرمِ عضو معتبر نیست (ولی در شیتِ تقسیم یعنی «بدون سهم»)
+const wBefore = fam.memberById(w2.id).weight;
+fam.updateMember(w2.id, { weight: 0 });
+check('وزنِ صفر در فهرستِ اعضا پذیرفته نمی‌شود', fam.memberById(w2.id).weight === wBefore, String(fam.memberById(w2.id).weight));
+
+// ── ۱۷. راهنمای زندهٔ وزن در فرمِ عضو ─────────────────────────────────────
+fam.openMembersSheet();
+await app.wait(40);
+fam.famAddMember();
+await app.wait(40);
+check('فرمِ عضو راهنمای زندهٔ وزن دارد', !!$('famWeightHint'), sheetHtml().slice(0, 200));
+check('راهنما می‌گوید عدد نسبی است', /نسبی/.test(($('famWeightHint') || {}).textContent || ''), ($('famWeightHint') || {}).textContent);
+check('راهنما درصد را نشان می‌دهد', /٪/.test(($('famWeightHint') || {}).textContent || ''), ($('famWeightHint') || {}).textContent);
+$('famWeight').value = '2';
+window.eval("famWeightChanged()");
+await app.wait(20);
+check('با تایپِ ۲، راهنما به‌روز شد', /۲/.test(($('famWeightHint') || {}).textContent || ''), ($('famWeightHint') || {}).textContent);
+window.eval("closeModal()");
+await app.wait(30);
+
+// ── ۱۸. درصدِ زنده در شیتِ تقسیمِ سهم ───────────────────────────────────
+forms.openTxForm(null, { full: true });
+await app.wait(60);
+window.eval("txSharedToggle()");
+await app.wait(30);
+window.eval("txOpenSplitSheet()");
+await app.wait(60);
+const sub = app.subHtml();
+check('شیتِ تقسیم درصدِ هر عضو را نشان می‌دهد', /٪ از این خرج/.test(sub), sub.slice(0, 300));
+check('راهنمای شیتِ تقسیم می‌گوید عدد نسبی است', /نسبی/.test(sub), sub.slice(0, 300));
+
+// ── ۱۹. ترجمهٔ انگلیسیِ رشته‌های تازهٔ وزن ────────────────────────────────
+const EN_WEIGHT = [
+  'وزن {w} یعنی {p}٪ از خرجِ مشترک (مجموعِ وزن‌ها: {t}). این عدد نسبی است، نه درصد.',
+  'وزن باید بزرگ‌تر از صفر باشد.',
+  'وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد. این عدد نسبی است — مثلاً ۲ یعنی دو برابرِ کسی که وزنش ۱ است.',
+  '{p}٪ از این خرج', 'بدونِ سهم',
+];
+const missW = EN_WEIGHT.filter((k) => !enUi[k]);
+check('رشته‌های تازهٔ وزن ترجمهٔ انگلیسی دارند', missW.length === 0, missW.join(' | '));
+const leakW = EN_WEIGHT.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
+check('ترجمهٔ انگلیسیِ وزن فارسی ندارد', leakW.length === 0, leakW.join(' | '));
+
 R.done(app.problems);

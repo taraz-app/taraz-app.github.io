@@ -99,6 +99,41 @@ export function weightShare(memberId) {
   return (Number(m.weight) || 0) / tot;
 }
 
+// مجموعِ وزنِ اعضا (با در نظر گرفتنِ وزنی که در فرم در حالِ ویرایش است)
+export function totalWeight(editId, newWeight) {
+  const ms = members();
+  let tot = 0;
+  for (const m of ms) {
+    const w = m.id === editId ? Math.max(0, Number(newWeight) || 0) : Number(m.weight) || 0;
+    tot += w;
+  }
+  // عضوِ تازه (editId خالی) هنوز در فهرست نیست ⇒ وزنش را اضافه می‌کنیم
+  if (!editId) tot += Math.max(0, Number(newWeight) || 0);
+  return tot;
+}
+
+// درصدِ سهمِ یک عضو از خرجِ مشترک، با وزنی که کاربر در فرم می‌نویسد.
+// editId خالی ⇒ عضوِ جدیدی که هنوز اضافه نشده.
+export function weightPctPreview(editId, newWeight) {
+  const w0 = Math.max(0, Number(newWeight) || 0);
+  const ms = members();
+  const base = ms.reduce((s, m) => s + (Number(m.weight) || 0), 0);
+  const tot = editId ? totalWeight(editId, w0) : base + w0;
+  if (tot <= 0) return 0;
+  return Math.round((w0 / tot) * 100);
+}
+
+// توضیحِ زندهٔ زیرِ فیلدِ وزن: وزنِ نسبی چه درصدی می‌شود
+export function weightHintText(editId, newWeight) {
+  const w0 = Number(newWeight);
+  if (!(w0 > 0)) return tr('وزن باید بزرگ‌تر از صفر باشد.');
+  const pct = weightPctPreview(editId, w0);
+  const tot = editId ? totalWeight(editId, w0) : totalWeight(null, w0);
+  return tr('وزن {w} یعنی {p}٪ از خرجِ مشترک (مجموعِ وزن‌ها: {t}). این عدد نسبی است، نه درصد.', {
+    w: toFa(w0), p: toFa(pct), t: toFa(Math.round(tot * 100) / 100),
+  });
+}
+
 // ── خرجِ مشترک و سهم‌بندی ────────────────────────────────────────────────────
 export function isShared(t) {
   return !!(t && t.shared);
@@ -242,6 +277,7 @@ export function openMembersSheet() {
 }
 
 export function famAddMember() {
+  window.__famEditId = '';
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('افزودن عضو')}</h2>
@@ -249,11 +285,19 @@ export function famAddMember() {
       <input class="input" id="famName" placeholder="${tr('مثلاً: مادر')}">
     </div>
     <div class="field"><label>${tr('وزن')}</label>
-      <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="1">
-      <div class="hint">${tr('بزرگ‌تر یعنی سهمِ بیشتر از خرجِ مشترک. پیش‌فرض ۱ است.')}</div>
+      <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="1" oninput="famWeightChanged()">
+      <div class="hint" id="famWeightHint">${weightHintText('', 1)}</div>
     </div>
     <button class="btn primary block" onclick="famSaveMember()">${tr('ثبت')}</button>
   `);
+}
+
+// به‌روزرسانیِ زندهٔ راهنمای وزن (هنگام تایپ)
+export function famWeightChanged() {
+  const el = document.getElementById('famWeightHint');
+  if (!el) return;
+  const w = Number((document.getElementById('famWeight') || {}).value);
+  el.textContent = weightHintText(window.__famEditId || '', w);
 }
 
 export function famSaveMember() {
@@ -272,6 +316,7 @@ export function famSaveMember() {
 export function famEditMember(id) {
   const m = memberById(id);
   if (!m) return;
+  window.__famEditId = id;
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('ویرایشِ عضو')}</h2>
@@ -279,7 +324,8 @@ export function famEditMember(id) {
       <input class="input" id="famName" value="${esc(m.name)}">
     </div>
     <div class="field"><label>${tr('وزن')}</label>
-      <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="${m.weight}">
+      <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="${m.weight}" oninput="famWeightChanged()">
+      <div class="hint" id="famWeightHint">${weightHintText(m.id, m.weight)}</div>
     </div>
     <button class="btn primary block" onclick="famSaveEdit('${m.id}')">${tr('ثبت')}</button>
   `);

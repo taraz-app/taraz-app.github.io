@@ -478,13 +478,13 @@ export function txOpenSplitSheet() {
   openSubModal(`
     <button class="x" onclick="txCloseSplitSheet()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('سهمِ خرجِ مشترک')}</h2>
-    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد.')}</div>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد. این عدد نسبی است — مثلاً ۲ یعنی دو برابرِ کسی که وزنش ۱ است.')}</div>
     ${ms.map((m) => {
       const r = cur.find((x) => x.id === m.id);
       const w = r ? r.w : 0;
       return `<div class="row" style="align-items:center;gap:8px;margin-bottom:8px">
         <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
-        <div style="flex:1;min-width:0">${esc(m.name)}</div>
+        <div style="flex:1;min-width:0">${esc(m.name)}<div class="small muted" id="txSplitPct_${m.id}">${txSplitPctText(cur, m.id)}</div></div>
         <input class="input" style="width:88px;text-align:center" type="number" step="any" min="0" inputmode="decimal" value="${w}" oninput="txSplitSet('${m.id}', this.value)">
       </div>`;
     }).join('')}
@@ -501,6 +501,24 @@ export function txOpenSplitSheet() {
   `);
 }
 
+// درصدِ هر عضو از وزن‌های فعلیِ این خرج
+function txSplitPctText(list, id) {
+  const tot = (list || []).reduce((s, x) => s + (Number(x.w) || 0), 0);
+  const r = (list || []).find((x) => x.id === id);
+  const w = r ? Number(r.w) || 0 : 0;
+  if (!(tot > 0)) return tr('بدونِ سهم');
+  return tr('{p}٪ از این خرج', { p: toFa(Math.round((w / tot) * 100)) });
+}
+
+// روزرسانیِ درصدهای زنده بدونِ بازسازیِ کلِ شیت (تا تایپ در فیلد قطع نشود)
+function txSplitPaintPcts() {
+  const ms = members();
+  for (const m of ms) {
+    const el = document.getElementById('txSplitPct_' + m.id);
+    if (el) el.textContent = txSplitPctText(txSplit, m.id);
+  }
+}
+
 export function txCloseSplitSheet() {
   closeSubModal();
   txPaintShared();
@@ -512,6 +530,7 @@ export function txSplitSet(id, v) {
   if (i >= 0) txSplit[i].w = w;
   else txSplit.push({ id, w });
   txPaintShared();
+  txSplitPaintPcts();
 }
 
 export function txSplitEqual() {
