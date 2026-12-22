@@ -18,6 +18,10 @@ import { openModal, closeModal, openSubModal, closeSubModal } from './modal.js';
 import { icon } from './icons.js';
 
 const ME_KEY = 'capital_app_my_member';
+// در فرمِ افزودن/ویرایشِ عضو: آیا این عضو «خودِ کاربر» است؟
+let famFormIsMe = false;
+// عضوِ انتخاب‌شده در گزارش (پیش‌فرض: خودِ کاربر)
+let reportMember = '';
 export const MEMBER_COLORS = ['#3d8bfd', '#22c55e', '#f59e0b', '#a78bfa', '#ef4444', '#14b8a6', '#ec4899', '#64748b'];
 
 // ── اعضا ─────────────────────────────────────────────────────────────────────
@@ -48,7 +52,10 @@ export function colorOf(id) {
   return MEMBER_COLORS[(i < 0 ? 0 : i) % MEMBER_COLORS.length];
 }
 
-export function addMember(name, weight) {
+// افزودنِ عضو. «من» (صاحبِ این دستگاه) خودکار انتخاب نمی‌شود: کاربر خودش
+// تعیین می‌کند کدام عضو خودش است — وگرنه ممکن است اولین عضوی که اضافه می‌کند
+// اشتباهاً «من» شود.
+export function addMember(name, weight, isMe) {
   const m = {
     id: uid(),
     name: String(name || '').trim() || tr('عضو'),
@@ -56,7 +63,7 @@ export function addMember(name, weight) {
     createdAt: Date.now(),
   };
   state.members = members().concat([m]);
-  if (!myMemberId()) setMyMemberId(m.id);
+  if (isMe) setMyMemberId(m.id);
   save();
   return m;
 }
@@ -217,10 +224,16 @@ export function familyCatShare(mk, catId) {
 // ── گزارشِ «هزینهٔ واقعیِ من» ────────────────────────────────────────────────
 // مصرفِ من = خرجِ شخصیِ من + سهمِ من از خرجِ مشترک
 // سقفِ من  = بودجهٔ شخصیِ من + سهمِ وزنیِ من از بودجهٔ خانواده
+// هزینهٔ واقعیِ یک عضو در ماه.
+// خرجِ شخصی فقط مالِ «من» (صاحبِ این دستگاه) است؛ خرجِ شخصیِ بقیهٔ اعضا در
+// دفترِ خصوصیِ خودشان است و اینجا دیده نمی‌شود. برای بقیه فقط سهمشان از
+// خرجِ مشترک معلوم است.
 export function realCost(mk, memberId) {
-  const personal = spentIn(mk, 'personal');
+  const me = myMemberId();
+  const isMe = !!me && me === memberId;
+  const personal = isMe ? spentIn(mk, 'personal') : 0;
   const sharedShare = sharedShareIn(mk, memberId);
-  const budgetPersonal = budgetOf(mk);
+  const budgetPersonal = isMe ? budgetOf(mk) : 0;
   const famBudget = familyBudgetOf(mk);
   const budgetShare = Math.round(famBudget * weightShare(memberId));
   const total = personal + sharedShare;
@@ -233,6 +246,7 @@ export function realCost(mk, memberId) {
     budgetShare,
     familyBudget: famBudget,
     cap,
+    isMe,
     pct: cap > 0 ? Math.round((total / cap) * 100) : null,
     hidden: sharedShare,
   };
@@ -252,7 +266,7 @@ function memberRow(m) {
     <div class="row" style="align-items:center;gap:10px">
       <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:600">${esc(m.name)} ${isMe ? `<span class="badge">${tr('من')}</span>` : ''}</div>
+        <div style="font-weight:600">${esc(m.name)} ${isMe ? `<span class="badge" style="color:var(--accent)">${tr('من')}</span>` : ''}</div>
         <div class="small muted">${tr('وزن {w} · سهم {p} از مشترک', { w: toFa(m.weight), p: toFa(Math.round(weightShare(m.id) * 100)) + '٪' })}</div>
       </div>
       <button class="btn sm" onclick="famEditMember('${m.id}')">${tr('act.edit')}</button>
@@ -266,10 +280,18 @@ function memberRow(m) {
 
 export function openMembersSheet() {
   const ms = members();
+  const meId = myMemberId();
+  const meName = memberName(meId) || tr('—');
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('اعضای خانواده')}</h2>
     <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس تعیین می‌کند خرجِ مشترک بین چه کسانی و با چه نسبتی پخش شود.')}</div>
+    ${meId
+      ? `<div class="hint" style="display:flex;align-items:center;gap:8px;justify-content:space-between;margin-bottom:10px">
+          <span>${icon('user')} ${tr('این دستگاه مالِ {n} است.', { n: esc(meName) })}</span>
+          <button type="button" class="btn sm ghost" onclick="famChangeMe()">${tr('تغییر')}</button>
+        </div>`
+      : `<div class="hint" style="margin-bottom:10px;color:var(--orange)">${icon('info')} ${tr('هنوز نگفتی کدام‌یک از شما خودتی. روی «من کن» بزن تا خرجِ شخصی و گزارشِ درست را ببینی.')}</div>`}
     ${ms.length ? ms.map(memberRow).join('') : `<div class="empty"><span class="ib lg muted">${icon('user')}</span>${tr('هنوز عضوی اضافه نشده')}</div>`}
     <button class="btn primary block" onclick="famAddMember()">${icon('plus')} ${tr('افزودن عضو')}</button>
     <div class="hint" style="margin-top:10px">${tr('با اضافه‌شدنِ اولین عضو، دکمهٔ «مشترک» در فرمِ تراکنش و گزارشِ «هزینهٔ واقعیِ من» روشن می‌شود.')}</div>
@@ -278,6 +300,7 @@ export function openMembersSheet() {
 
 export function famAddMember() {
   window.__famEditId = '';
+  famFormIsMe = false;
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('افزودن عضو')}</h2>
@@ -288,8 +311,20 @@ export function famAddMember() {
       <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="1" oninput="famWeightChanged()">
       <div class="hint" id="famWeightHint">${weightHintText('', 1)}</div>
     </div>
+    <div class="field">
+      <label class="srow" style="cursor:pointer">
+        <span class="smid"><span class="st1">${tr('این خودم هستم')}</span><span class="st2">${tr('گزارشِ «هزینهٔ واقعیِ من» و خرجِ شخصی به همین عضو مربوط می‌شود.')}</span></span>
+        <span class="switch ${famFormIsMe ? 'on' : ''}" onclick="event.preventDefault();famFormIsMeToggle(this)"></span>
+      </label>
+    </div>
     <button class="btn primary block" onclick="famSaveMember()">${tr('ثبت')}</button>
   `);
+}
+
+// کلیدِ «این خودم هستم»
+export function famFormIsMeToggle(el) {
+  famFormIsMe = !famFormIsMe;
+  if (el) el.classList.toggle('on', famFormIsMe);
 }
 
 // به‌روزرسانیِ زندهٔ راهنمای وزن (هنگام تایپ)
@@ -307,7 +342,7 @@ export function famSaveMember() {
     return;
   }
   const w = Number((document.getElementById('famWeight') || {}).value) || 1;
-  addMember(name, w);
+  addMember(name, w, famFormIsMe);
   closeModal();
   openMembersSheet();
   import('./view.js').then((m) => m.render());
@@ -317,6 +352,7 @@ export function famEditMember(id) {
   const m = memberById(id);
   if (!m) return;
   window.__famEditId = id;
+  famFormIsMe = myMemberId() === id;
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('ویرایشِ عضو')}</h2>
@@ -327,6 +363,12 @@ export function famEditMember(id) {
       <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="${m.weight}" oninput="famWeightChanged()">
       <div class="hint" id="famWeightHint">${weightHintText(m.id, m.weight)}</div>
     </div>
+    <div class="field">
+      <label class="srow" style="cursor:pointer">
+        <span class="smid"><span class="st1">${tr('این خودم هستم')}</span><span class="st2">${tr('گزارشِ «هزینهٔ واقعیِ من» و خرجِ شخصی به همین عضو مربوط می‌شود.')}</span></span>
+        <span class="switch ${famFormIsMe ? 'on' : ''}" onclick="event.preventDefault();famFormIsMeToggle(this)"></span>
+      </label>
+    </div>
     <button class="btn primary block" onclick="famSaveEdit('${m.id}')">${tr('ثبت')}</button>
   `);
 }
@@ -335,6 +377,7 @@ export function famSaveEdit(id) {
   const name = String((document.getElementById('famName') || {}).value || '').trim();
   const w = Number((document.getElementById('famWeight') || {}).value);
   updateMember(id, { name, weight: w > 0 ? w : undefined });
+  if (famFormIsMe && myMemberId() !== id) setMyMemberId(id);
   closeModal();
   openMembersSheet();
   import('./view.js').then((m) => m.render());
@@ -369,8 +412,26 @@ export function famDoRemove(id) {
 
 export function famSetMe(id) {
   setMyMemberId(id);
+  reportMember = id;
   openMembersSheet();
   import('./view.js').then((m) => m.render());
+  toast(tr('حالا این دستگاه مالِ {n} است', { n: memberName(id) }));
+}
+
+// انتخابِ «من» از بینِ اعضا
+export function famChangeMe() {
+  const ms = members();
+  if (!ms.length) return;
+  openSubModal(`
+    <button class="x" onclick="closeSubModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('این دستگاه مالِ کیست؟')}</h2>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('کسی که روی این دستگاه برنامه را باز می‌کند، «من» است.')}</div>
+    ${ms.map((x) => `<button type="button" class="item" style="width:100%;text-align:right;cursor:pointer" onclick="famSetMe('${x.id}');closeSubModal()">
+        <div class="ib" style="background:${colorOf(x.id)}22;color:${colorOf(x.id)}">${icon('user')}</div>
+        <div class="mid"><div class="t1">${esc(x.name)}</div><div class="t2">${tr('وزن {w}', { w: toFa(x.weight) })}</div></div>
+        ${x.id === myMemberId() ? `<span class="badge" style="color:var(--accent)">${tr('من')}</span>` : ''}
+      </button>`).join('')}
+  `);
 }
 
 // ── پیش‌نمایشِ اثرِ اشتراک‌گذاری / لغوِ اشتراکِ حساب ─────────────────────────
@@ -488,7 +549,6 @@ export function familyPocketHtml(mk) {
 }
 
 // ── انتخابِ عضو برای گزارش ─────────────────────────────────────────────────
-let reportMember = '';
 export function famSelect(id) {
   reportMember = id || '';
   import('./view.js').then((m) => m.render());
@@ -585,12 +645,24 @@ export function familyCardHtml(mk, selId) {
     .join('');
   const pctTxt = rc.pct == null ? '' : tr('{p}٪ از سقف', { p: toFa(rc.pct) });
   const noAcc = sharedWithoutAccount(mk);
-  const rows = [
-    [tr('خرجِ شخصیِ من'), fmtShort(rc.personal)],
-    [tr('سهمِ من از مشترک'), fmtShort(rc.sharedShare)],
-    [tr('هزینهٔ واقعیِ ماه'), fmtShort(rc.total)],
-    [tr('سقفِ من'), fmtShort(rc.cap) + (pctTxt ? ' · ' + pctTxt : '')],
-  ];
+  // برچسب‌ها بسته به این‌که عضوِ انتخاب‌شده «من» است یا یکی از بقیه فرق می‌کند:
+  // خرجِ شخصیِ بقیه در دفترِ خصوصیِ خودشان است و اینجا دیده نمی‌شود.
+  const rows = rc.isMe
+    ? [
+      [tr('خرجِ شخصیِ من'), fmtShort(rc.personal)],
+      [tr('سهمِ من از مشترک'), fmtShort(rc.sharedShare)],
+      [tr('هزینهٔ واقعیِ ماه'), fmtShort(rc.total)],
+      [tr('سقفِ من'), fmtShort(rc.cap) + (pctTxt ? ' · ' + pctTxt : '')],
+    ]
+    : [
+      [tr('سهمِ {n} از مشترک', { n: esc(m.name) }), fmtShort(rc.sharedShare)],
+      [tr('سهمِ او از بودجهٔ خانواده'), fmtShort(rc.budgetShare)],
+      [tr('هزینهٔ واقعیِ {n} (فقطِ مشترک)', { n: esc(m.name) }), fmtShort(rc.total)],
+    ];
+  // اگر هنوز «من» تعیین نشده، یادآوریِ مهم
+  const noMe = !me
+    ? `<div class="hint" style="margin-top:8px;color:var(--orange)">${icon('info')} ${tr('هنوز نگفتی کدام‌یک از شما خودتی. روی «من کن» بزن تا خرجِ شخصی و گزارشِ درست را ببینی.')}</div>`
+    : '';
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
       <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('خانواده')}</h3>
@@ -600,7 +672,11 @@ export function familyCardHtml(mk, selId) {
     <div class="bullets">
       ${rows.map((r) => `<div class="bl"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}
     </div>
-    <div class="hint" style="margin-top:8px">${tr('هزینهٔ پنهانِ {n}: {v} — خرجی که از حسابِ خودت کم نشد ولی مصرفش مالِ تو بود', { n: esc(m.name), v: fmtShort(rc.hidden) })}</div>
+    ${noMe}
+    <div class="hint" style="margin-top:8px">${rc.isMe
+      ? tr('هزینهٔ پنهانِ {n}: {v} — خرجی که از حسابِ خودت کم نشد ولی مصرفش مالِ تو بود', { n: esc(m.name), v: fmtShort(rc.hidden) })
+      : tr('سهمِ {n} از خرج‌های مشترک این ماه: {v}', { n: esc(m.name), v: fmtShort(rc.hidden) })}</div>
+    ${!rc.isMe ? `<div class="hint" style="margin-top:6px">${tr('خرجِ شخصی و بودجهٔ شخصیِ {n} در دفترِ خصوصیِ خودش است و اینجا دیده نمی‌شود.', { n: esc(m.name) })}</div>` : ''}
     ${famB ? `<div class="hint" style="margin-top:6px">${tr('بودجهٔ خانواده {b} · خرجِ مشترک {s}', { b: fmtShort(famB), s: fmtShort(famSpent) })}</div>` : ''}
     ${noAcc.length ? `<button type="button" class="btn sm ghost" style="margin-top:8px" onclick="famOpenNoAccount('${mk}')">${icon('info')} ${tr('{n} خرجِ مشترکِ بدونِ حساب ({v})', { n: toFa(noAcc.length), v: fmtShort(noAcc.reduce((s, t) => s + (t.amount || 0), 0)) })}</button>` : ''}
   </div>`;

@@ -49,7 +49,9 @@ const mom = fam.addMember('مامان', 1);
 const kid = fam.addMember('بچه', 1);
 check('سه عضو اضافه شدند', fam.members().length === 3, String(fam.members().length));
 check('وزنِ عضو ثبت شد', dad.weight === 2 && mom.weight === 1, dad.weight + '/' + mom.weight);
-check('اولین عضو «من» شد', fam.myMemberId() === dad.id, fam.myMemberId());
+check('افزودنِ عضو، «من» را خودکار تعیین نمی‌کند', fam.myMemberId() === '', fam.myMemberId());
+fam.famSetMe(dad.id);
+check('«من» صریحاً انتخاب شد', fam.myMemberId() === dad.id, fam.myMemberId());
 check('سهمِ وزنی درست است', Math.round(fam.weightShare(dad.id) * 100) === 50, String(fam.weightShare(dad.id)));
 
 // ── ۳. خرجِ مشترک با وزن‌ها ──────────────────────────────────────────────
@@ -106,6 +108,7 @@ const rc = fam.realCost(M0, dad.id);
 check('خرجِ شخصی در «هزینهٔ واقعی» هست', rc.personal === 200000, String(rc.personal));
 check('سهمِ مشترک در «هزینهٔ واقعی» هست', rc.sharedShare === 225000, String(rc.sharedShare));
 check('هزینهٔ واقعی = شخصی + سهمِ مشترک', rc.total === 425000, String(rc.total));
+check('گزارشِ هزینهٔ واقعی برای «من» است', rc.isMe === true);
 check('سقفِ من = بودجهٔ شخصی + سهمِ وزنیِ بودجهٔ خانواده', rc.cap === 1000000 + 200000, String(rc.cap));
 check('سهمِ وزنیِ بودجهٔ خانواده بر اساسِ وزن است', rc.budgetShare === 200000, String(rc.budgetShare));
 
@@ -246,6 +249,8 @@ await app.wait(40);
 const rep = ($('reportContent') || {}).innerHTML || '';
 check('کارتِ خانواده در گزارش هست', rep.includes('هزینهٔ واقعیِ ماه'), rep.slice(0, 200));
 check('کارتِ خانواده، سهمِ مشترک را نشان می‌دهد', rep.includes('سهمِ من از مشترک'));
+// وقتی «من» بابلت است، انتخابِ پیش‌فرضِ گزارش همان است
+fam.famSelect(dad.id);
 check('کارتِ خانواده، بودجهٔ خانواده را نشان می‌دهد', rep.includes('بودجهٔ خانواده'));
 check('پاکت‌های خانواده جدا از پاکت‌های شخصی هست', rep.includes('پاکت‌های خانواده'), rep.slice(0, 300));
 check('گزارش، درآمد را جدا نشان می‌دهد', rep.includes('درآمد'));
@@ -362,5 +367,106 @@ const missW = EN_WEIGHT.filter((k) => !enUi[k]);
 check('رشته‌های تازهٔ وزن ترجمهٔ انگلیسی دارند', missW.length === 0, missW.join(' | '));
 const leakW = EN_WEIGHT.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
 check('ترجمهٔ انگلیسیِ وزن فارسی ندارد', leakW.length === 0, leakW.join(' | '));
+
+// ── ۲۰. «من» خودکار انتخاب نمی‌شود؛ کاربر خودش تعیین می‌کند ────────────
+// این بخش با داده‌های تمیز شروع می‌شود: اعضا و تراکنش‌های قبلی پاک می‌شوند
+for (const m of fam.members().slice()) fam.removeMember(m.id);
+// همهٔ تراکنش‌ها پاک می‌شوند تا این بخش کاملاً مستقل باشد
+st.state.transactions = [];
+st.state.budgets[M0] = { amount: 1000000, family: 400000, updatedAt: 1 };
+st.save();
+check('اعضا پاک شدند', fam.members().length === 0);
+check('تراکنش‌های بخشِ قبلی پاک شدند', st.state.transactions.length === 0, String(st.state.transactions.length));
+const nm = fam.addMember('مامان', 1);
+check('اولین عضو خودکار «من» نمی‌شود', fam.myMemberId() === '', fam.myMemberId());
+const nd = fam.addMember('بابا', 2);
+check('دومین عضو هم خودکار «من» نمی‌شود', fam.myMemberId() === '');
+fam.addMember('خودم', 1, true);
+check('عضوی که با پرچمِ isMe اضافه شد «من» است', fam.memberName(fam.myMemberId()) === 'خودم', fam.memberName(fam.myMemberId()));
+// «من کن» دستی
+fam.famSetMe(nd.id);
+check('«من کن» درست کار می‌کند', fam.myMemberId() === nd.id, fam.memberName(fam.myMemberId()));
+
+// ── ۲۱. گزارشِ عضوِ دیگر، خرج شخصیِ من را نشان نمی‌دهد ─────────────────
+const MK = M0;
+st.state.transactions.push({ id: 'pm1', type: 'out', cat: 'need', amount: 200000, accountId: '',
+  note: 'خرج شخصی بابا', dateISO: isoOf(MK, 3), month: MK, updatedAt: 30 });
+st.state.transactions.push({ id: 'sm1', type: 'out', cat: 'need', amount: 300000, accountId: '',
+  note: 'خرید مشترک', dateISO: isoOf(MK, 4), month: MK, updatedAt: 31, shared: true,
+  split: [{ id: nd.id, w: 1 }, { id: nm.id, w: 1 }], payerId: nd.id });
+st.save();
+const rcMe = fam.realCost(MK, fam.myMemberId());
+const rcOther = fam.realCost(MK, nm.id);
+check('برای «من»، خرج شخصی دیده می‌شود', rcMe.isMe === true && rcMe.personal === 200000, rcMe.personal + '/' + rcMe.isMe);
+check('سهمِ مشترکِ «من» درست است', rcMe.sharedShare === 150000, String(rcMe.sharedShare));
+check('هزینهٔ واقعیِ «من» = شخصی + مشترک', rcMe.total === 350000, String(rcMe.total));
+check('«من» همان ندا است', fam.myMemberId() === nd.id);
+check('برای عضوِ دیگر، خرج شخصی صفر است', rcOther.isMe === false && rcOther.personal === 0, rcOther.personal + '/' + rcOther.isMe);
+check('برای عضوِ دیگر، فقط سهمِ مشترک حساب می‌شود', rcOther.sharedShare === 150000, String(rcOther.sharedShare));
+check('هزینهٔ واقعیِ عضوِ دیگر فقط مشترک است', rcOther.total === 150000, String(rcOther.total));
+check('سقفِ عضوِ دیگر فقط سهمِ بودجهٔ خانواده است', rcOther.budgetPersonal === 0 && rcOther.cap === rcOther.budgetShare, rcOther.cap + '/' + rcOther.budgetShare);
+
+// ── ۲۲. کارتِ گزارش: برچسب‌ها برای «من» و دیگری فرق دارد ───────────────
+fam.famSelect(nd.id);   // ندا = «من»ِ این دستگاه
+let card = fam.familyCardHtml(MK);
+check('کارت برای «من» می‌گوید «خرجِ شخصیِ من»', card.includes('خرجِ شخصیِ من'), card.slice(0, 300));
+check('کارت برای «من» می‌گوید «سهمِ من از مشترک»', card.includes('سهمِ من از مشترک'));
+fam.famSelect(nm.id);
+card = fam.familyCardHtml(MK);
+check('کارت برای دیگری، خرج شخصی نشان نمی‌دهد', !card.includes('خرجِ شخصیِ من'), card.slice(0, 400));
+check('کارت برای دیگری، سهمِ او از مشترک را نشان می‌دهد', card.includes('از مشترک'));
+check('کارت برای دیگری، توضیحِ دفترِ خصوصی می‌دهد', /دفترِ خصوصیِ خودش/.test(card), card.slice(0, 500));
+
+// ── ۲۳. هشدارِ «هنوز نگفتی کدام‌یک خودتی» ────────────────────────────────
+fam.setMyMemberId('');
+card = fam.familyCardHtml(MK);
+check('وقتی «من» تعیین نشده، هشدار می‌دهد', /هنوز نگفتی کدام‌یک از شما خودتی/.test(card), card.slice(0, 400));
+fam.famSetMe(nd.id);
+
+// ── ۲۴. فرمِ افزودنِ عضو: کلیدِ «این خودم هستم» ─────────────────────────
+fam.openMembersSheet();
+await app.wait(40);
+fam.famAddMember();
+await app.wait(40);
+check('فرمِ افزودن، کلیدِ «این خودم هستم» دارد', /famFormIsMeToggle/.test(sheetHtml()), sheetHtml().slice(0, 300));
+check('کلیدِ «این خودم هستم» پیش‌فرض خاموش است', !/class="switch on"/.test(sheetHtml()), sheetHtml().slice(0, 400));
+$('famName').value = 'خواهر';
+window.eval("famFormIsMeToggle(document.querySelector('#sheet .switch'))");
+await app.wait(20);
+$('famWeight').value = '1';
+window.eval("famSaveMember()");
+await app.wait(60);
+check('عضوی که «این خودم هستم» داشت، «من» شد', fam.memberName(fam.myMemberId()) === 'خواهر', fam.memberName(fam.myMemberId()));
+
+// ── ۲۵. شیتِ اعضا: «این دستگاه مالِ کیست؟» ─────────────────────────────
+fam.openMembersSheet();
+await app.wait(40);
+check('شیتِ اعضا می‌گوید این دستگاه مالِ کیست', /این دستگاه مالِ/.test(sheetHtml()), sheetHtml().slice(0, 400));
+check('دکمهٔ «تغییر» برای عوض‌کردنِ «من» هست', /famChangeMe/.test(sheetHtml()));
+window.eval("famChangeMe()");
+await app.wait(40);
+check('شیتِ انتخابِ «من» باز شد', /این دستگاه مالِ کیست/.test(app.subHtml()), app.subHtml().slice(0, 300));
+window.eval("closeSubModal()");
+await app.wait(30);
+
+// ── ۲۶. ترجمهٔ انگلیسیِ رشته‌های تازه ────────────────────────────────────
+const EN_ME = [
+  'این خودم هستم',
+  'گزارشِ «هزینهٔ واقعیِ من» و خرجِ شخصی به همین عضو مربوط می‌شود.',
+  'این دستگاه مالِ {n} است.',
+  'هنوز نگفتی کدام‌یک از شما خودتی. روی «من کن» بزن تا خرجِ شخصی و گزارشِ درست را ببینی.',
+  'این دستگاه مالِ کیست؟',
+  'کسی که روی این دستگاه برنامه را باز می‌کند، «من» است.',
+  'حالا این دستگاه مالِ {n} است',
+  'سهمِ {n} از مشترک',
+  'سهمِ او از بودجهٔ خانواده',
+  'هزینهٔ واقعیِ {n} (فقطِ مشترک)',
+  'سهمِ {n} از خرج‌های مشترک این ماه: {v}',
+  'خرجِ شخصی و بودجهٔ شخصیِ {n} در دفترِ خصوصیِ خودش است و اینجا دیده نمی‌شود.',
+];
+const missMe = EN_ME.filter((k) => !enUi[k]);
+check('رشته‌های تازهٔ «من» ترجمهٔ انگلیسی دارند', missMe.length === 0, missMe.join(' | '));
+const leakMe = EN_ME.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
+check('ترجمهٔ انگلیسیِ «من» فارسی ندارد', leakMe.length === 0, leakMe.join(' | '));
 
 R.done(app.problems);

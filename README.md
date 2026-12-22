@@ -40,6 +40,7 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 
 ### Family & shared spending
 - **Members** with a weight each (default 1): the weight decides how a shared expense is split between people, and can be changed at any time without rewriting history (a stored share never changes). The weight is a *relative* number, not a percentage — 2 means twice as much as 1, and the form shows the resulting percentage live as you type.
+- **You are one of the members**: the app asks which member owns this device (“this is me”). Nobody is auto-selected, so adding your spouse first can’t accidentally make them you. Personal spending and the personal budget belong to that member only — for the others you see just their share of the shared spending, since the rest lives in their own private file.
 - **The shared tag is independent of the account**: a shared expense can sit on the payer’s personal account, on a truly shared account, or on **no account at all** — the latter is labelled “without an account” and can later be linked to any account. Linking only fixes the money side; the split, the payer, the pocket and the percentages stay exactly as they were.
 - **The payer is not necessarily the consumer**: who paid is recorded separately from who shares the cost.
 - **Accounts can be shared with the family** (any number of them at once). Showing the *balance* to the others is a separate, independent choice of the account owner. Before anything changes, a preview spells out what happens to the account, the history, the access, the balance and the reports — and no historical share is ever deleted.
@@ -127,7 +128,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.45.1` (root) / `2.45.1-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.45.2` (root) / `2.45.2-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 
