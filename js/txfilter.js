@@ -23,7 +23,7 @@ export const RANGES = [
 ];
 
 function fresh() {
-  return { q: '', kinds: [], cats: [], subs: [], accounts: [], min: null, max: null, range: 'month' };
+  return { q: '', kinds: [], cats: [], subs: [], accounts: [], min: null, max: null, range: 'month', scope: '' };
 }
 export let F = fresh();
 let draft = null;
@@ -39,6 +39,7 @@ export function activeCount() {
   if (F.accounts.length) n++;
   if (F.min != null || F.max != null) n++;
   if (F.range !== 'month') n++;
+  if (F.scope) n++;
   return n;
 }
 export function isActive() {
@@ -114,6 +115,8 @@ export function matches(t, pageMonth) {
     if (!F.subs.some((x) => s.includes(x))) return false;
   }
   if (F.accounts.length && !F.accounts.includes(t.accountId)) return false;
+  if (F.scope === 'shared' && !t.shared) return false;
+  if (F.scope === 'personal' && t.shared) return false;
   const amt = Number(t.amount || 0);
   if (F.min != null && amt < F.min) return false;
   if (F.max != null && amt > F.max) return false;
@@ -136,6 +139,8 @@ export function barHtml() {
   const n = activeCount();
   const chips = [];
   if (F.range !== 'month') chips.push(chip(tr((RANGES.find((r) => r.id === F.range) || {}).label || ''), "txfSet('range','month')"));
+  if (F.scope === 'shared') chips.push(chip(tr('مشترک'), "txfSet('scope','')"));
+  if (F.scope === 'personal') chips.push(chip(tr('شخصی'), "txfSet('scope','')"));
   for (const c of F.cats) { const cat = CATS.find((x) => x.id === c); if (cat) chips.push(chip(cat.label, `txfToggle('cats','${c}')`, cat.color)); }
   for (const s of F.subs) chips.push(chip(subLabel(s), `txfToggle('subs','${s}')`));
   for (const a of F.accounts) { const acc = accountById(a); if (acc) chips.push(chip(esc(acc.name), `txfToggle('accounts','${a}')`)); }
@@ -196,6 +201,12 @@ function paintSheet() {
     ${seg(RANGES, d.range, 'txfDraftRange')}
     <div class="small muted" style="margin:14px 0 6px">${tr('نوع')}</div>
     <div class="chips">${kinds}</div>
+    <div class="small muted" style="margin:14px 0 6px">${tr('دامنه')}</div>
+    <div class="seg">
+      <button type="button" class="${!d.scope ? 'on' : ''}" onclick="txfDraftScope('')">${tr('همه')}</button>
+      <button type="button" class="${d.scope === 'shared' ? 'on' : ''}" onclick="txfDraftScope('shared')">${tr('مشترکِ خانواده')}</button>
+      <button type="button" class="${d.scope === 'personal' ? 'on' : ''}" onclick="txfDraftScope('personal')">${tr('شخصیِ من')}</button>
+    </div>
     <div class="small muted" style="margin:14px 0 6px">${tr('پاکت')}</div>
     <div class="chips">${cats}</div>
     ${subs}
@@ -252,6 +263,7 @@ export function txfDraft(key, id) {
   paintSheet();
 }
 export function txfDraftRange(id) { draft.range = id; txfDraftAmt(); paintSheet(); }
+export function txfDraftScope(id) { draft.scope = id || ''; txfDraftAmt(); paintSheet(); }
 export function txfDraftAmt() {
   const g = (id) => { const el = document.getElementById(id); if (!el) return undefined; const v = normNum(el.value); return v ? Number(v) : null; };
   const mn = g('txfMin'), mx = g('txfMax');

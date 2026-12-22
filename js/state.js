@@ -220,6 +220,7 @@ export function defaultState() {
     profiles: [],
     reflect: {},
     customCurrencies: [],
+    members: [],
     updatedAt: 0,
     rev: 0,
   };
@@ -540,10 +541,17 @@ export function runningBalanceByTxId() {
 
 // خرج واقعی ماه — بدون تراکنش‌های قرض (و بدون اقلامِ قرض در فاکتورها) و بدون
 // بخشی از خرید که پولش برگشته است
-export function spentIn(mk) {
+// دامنهٔ هزینه: 'personal' (پیش‌فرض: خرجِ شخصیِ خودم) یا 'shared' (خرجِ مشترکِ خانواده)
+export function inScope(t, scope) {
+  const shared = !!(t && t.shared);
+  return scope === 'shared' ? shared : !shared;
+}
+
+export function spentIn(mk, scope) {
   let s = 0;
   for (const t of state.transactions) {
     if (t.month !== mk || t.type !== 'out') continue;
+    if (!inScope(t, scope)) continue;
     const keep = spendRatio(t);
     if (!keep) continue;
     if (isInvoice(t)) {
@@ -579,10 +587,11 @@ export function budgetOf(mk) {
   return (state.budgets[mk] && state.budgets[mk].amount) || 0;
 }
 
-export function catSpent(mk, catId) {
+export function catSpent(mk, catId, scope) {
   let s = 0;
   for (const t of state.transactions) {
     if (t.month !== mk || t.type !== 'out') continue;
+    if (!inScope(t, scope)) continue;
     const keep = spendRatio(t);
     if (!keep) continue;
     if (isInvoice(t)) {
@@ -598,10 +607,11 @@ export function catSpent(mk, catId) {
   return s;
 }
 
-export function pocketItems(mk, catId) {
+export function pocketItems(mk, catId, scope) {
   const items = [];
   for (const t of state.transactions) {
     if (t.month !== mk || isTransfer(t)) continue;
+    if (!inScope(t, scope)) continue;
     if (t.type === 'in') {
       if (catId === LOAN_CAT && isLoanTx(t))
         items.push({
@@ -860,6 +870,7 @@ export function mergeStates(local, remote) {
     customCurrencies: [
       ...new Set([...(remote.customCurrencies || []), ...(local.customCurrencies || [])]),
     ],
+    members: mergeById(local.members, remote.members),
     updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
     rev: Math.max(local.rev || 0, remote.rev || 0),
   };

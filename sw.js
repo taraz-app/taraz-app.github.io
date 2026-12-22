@@ -1,4 +1,4 @@
-const CACHE = 'capital-app-v157';
+const CACHE = 'capital-app-v158';
 const ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/view.js',
   './js/modal.js',
   './js/forms.js',
+  './js/family.js',
   './js/remind.js',
   './js/render.js',
   './js/sync.js',

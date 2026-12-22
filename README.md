@@ -36,9 +36,18 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - Monthly verdict (“on plan”, “slightly off plan”, “X went over its share”) computed from how far actual spending drifts from the pocket targets.
 - Bullet chart per pocket: light bar = share of budget, dark bar = actual, red segment past the target line.
 - Installments paid this month and loan flows are shown separately.
+- **Family card**: each member’s *real cost* = their own personal spending + their share of shared spending, next to their own ceiling. The family budget is a separate number from every personal budget; weights only decide who splits shared spending, they never split a budget. Income is reported on its own and never feeds the pocket ceilings.
+
+### Family & shared spending
+- **Members** with a weight each (default 1): the weight decides how a shared expense is split between people, and can be changed at any time without rewriting history (a stored share never changes).
+- **The shared tag is independent of the account**: a shared expense can sit on the payer’s personal account, on a truly shared account, or on **no account at all** — the latter is labelled “without an account” and can later be linked to any account. Linking only fixes the money side; the split, the payer, the pocket and the percentages stay exactly as they were.
+- **The payer is not necessarily the consumer**: who paid is recorded separately from who shares the cost.
+- **Accounts can be shared with the family** (any number of them at once). Showing the *balance* to the others is a separate, independent choice of the account owner. Before anything changes, a preview spells out what happens to the account, the history, the access, the balance and the reports — and no historical share is ever deleted.
+- **A shared view of the history**: filter transactions by “shared (family)” or “personal (mine)”.
+- Records from before the family feature existed stay personal and behave exactly as before.
 
 ### Assets
-- **Accounts**: bank cards, cash, crypto, online wallets, grouped by institution; multi‑currency with per‑currency rates; opening balance; last‑4 digits.
+- **Accounts**: bank cards, cash, crypto, online wallets, grouped by institution; multi‑currency with per‑currency rates; opening balance; last‑4 digits. Each account is personal or shared with the family.
 - **Picking an account in every form**: a mosaic of all accounts at the same tile size as before (bank logo + name + balance) that you swipe left and right to browse and tap to choose; the selected account sits first and the rest follow by how often you use them. The “All accounts” tile opens the full sheet with search (name/bank/last‑4) and grouping by institution. In an account‑to‑account transfer the source account does not appear in the destination list (and vice versa), and if a change would make the two sides the same, the other side moves to a different account automatically.
 - **Investments**: gold, property, car, crypto or anything with a quantity, buy price and current price; profit/loss overall and per asset.
 - **Debts & loans**: money you lent or borrowed, with due dates, partial payments (each payment is its own transaction), settlement to any account, reminders for upcoming/overdue items. Each item keeps its own currency (a dollar loan needs no account at all); picking an account suggests that account’s unit, a unit you chose by hand stays, and the account is posted with the day’s rate.
@@ -107,8 +116,10 @@ python3 -m http.server 8080
 
 ## Data model (short)
 
-- `transactions[]` — `{id,type:'out'|'in'|'transferOut'|'transferIn',cat,amount,accountId,dateISO,note,lines?,debtId?,planId?}`
-- `accounts[]`, `investments[]`, `budgets{ 'yyyy/mm': {amount} }`, `rates{ cur: rate }`
+- `transactions[]` — `{id,type:'out'|'in'|'transferOut'|'transferIn',cat,amount,accountId,dateISO,note,lines?,debtId?,planId?, shared?, split?:[{id,w}], payerId?}`
+- `accounts[]` — `{…, scope:'private'|'shared', showBalance?}`
+- `members[]` — `{id,name,weight}`
+- `investments[]`, `budgets{ 'yyyy/mm': {amount, family?} }`, `rates{ cur: rate }`
 - `debts[]` — `{…, currency, payments:[{id,amount,dateISO,accountId,txId}]}`
 - `installments[]` — `{kind:'loan'|'purchase', mode, rows:[{dueISO,amount,interest,penalty,paidISO,txId}]}`
 
@@ -116,7 +127,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.44.0` (root) / `2.44.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.45.0` (root) / `2.45.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

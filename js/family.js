@@ -1,0 +1,561 @@
+// ─── خانواده: اعضا، سهمِ خرجِ مشترک، و گزارشِ «هزینهٔ واقعیِ من» ─────────────
+// هر عضو یک وزن دارد (پیش‌فرض ۱). وزن تعیین می‌کند خرجِ مشترک بین چه کسانی و با
+// چه نسبتی پخش شود. بودجه ربطی به وزن ندارد: بودجهٔ خانواده و بودجهٔ هر شخص دو
+// عددِ جدا هستند و هرکس خودش می‌گذارد.
+//
+// اعضا در state.members می‌مانند (مثل بقیهٔ داده‌ها)؛ «منِ این دستگاه» یک انتخابِ
+// محلی است (کلیدِ محلی) تا بین دستگاه‌ها جابه‌جا نشود.
+
+import {
+  state, save, spentIn, budgetOf, targetOf, profileFor, txAmountToman,
+  accountById, activeAccounts, sortTxs, institutionOf, accountCurrent,
+  CATS, catSpent,
+} from './state.js';
+import { uid, store, esc, toFa, fmtShort, toast } from './utils.js';
+import { t as tr } from './i18n.js';
+import { curMonthKey } from './jalali.js';
+import { openModal, closeModal, openSubModal, closeSubModal } from './modal.js';
+import { icon } from './icons.js';
+
+const ME_KEY = 'capital_app_my_member';
+export const MEMBER_COLORS = ['#3d8bfd', '#22c55e', '#f59e0b', '#a78bfa', '#ef4444', '#14b8a6', '#ec4899', '#64748b'];
+
+// ── اعضا ─────────────────────────────────────────────────────────────────────
+export function members() {
+  return state.members || [];
+}
+export function hasFamily() {
+  return members().length > 0;
+}
+export function memberById(id) {
+  return members().find((m) => m.id === id) || null;
+}
+export function memberName(id) {
+  const m = memberById(id);
+  return m ? m.name : '';
+}
+export function myMemberId() {
+  return store.get(ME_KEY) || '';
+}
+export function setMyMemberId(id) {
+  store.set(ME_KEY, id || '');
+}
+export function myMember() {
+  return memberById(myMemberId());
+}
+export function colorOf(id) {
+  const i = members().findIndex((m) => m.id === id);
+  return MEMBER_COLORS[(i < 0 ? 0 : i) % MEMBER_COLORS.length];
+}
+
+export function addMember(name, weight) {
+  const m = {
+    id: uid(),
+    name: String(name || '').trim() || tr('عضو'),
+    weight: Number(weight) > 0 ? Number(weight) : 1,
+    createdAt: Date.now(),
+  };
+  state.members = members().concat([m]);
+  if (!myMemberId()) setMyMemberId(m.id);
+  save();
+  return m;
+}
+
+export function updateMember(id, patch) {
+  const m = memberById(id);
+  if (!m) return null;
+  if (patch && patch.name != null) {
+    const n = String(patch.name).trim();
+    if (n) m.name = n;
+  }
+  if (patch && patch.weight != null && Number(patch.weight) > 0) m.weight = Number(patch.weight);
+  m.updatedAt = Date.now();
+  save();
+  return m;
+}
+
+// حذفِ عضو: از سهمِ رکوردهای مشترک هم پاک می‌شود (باقی‌مانده‌ها وزنشان را نگه می‌دارند)
+export function removeMember(id) {
+  state.members = members().filter((m) => m.id !== id);
+  for (const t of state.transactions || []) {
+    if (!t || !t.shared || !Array.isArray(t.split)) continue;
+    const s = t.split.filter((x) => x && x.id !== id);
+    if (s.length !== t.split.length) {
+      t.split = s;
+      t.updatedAt = Date.now();
+    }
+  }
+  if (myMemberId() === id) setMyMemberId('');
+  save();
+}
+
+// سهمِ وزنیِ یک عضو از کل (فقط برای نمایش و مقایسه؛ نه برای بودجه)
+export function weightShare(memberId) {
+  const ms = members();
+  const tot = ms.reduce((s, m) => s + (Number(m.weight) || 0), 0);
+  if (tot <= 0) return 0;
+  const m = memberById(memberId);
+  if (!m) return 0;
+  return (Number(m.weight) || 0) / tot;
+}
+
+// ── خرجِ مشترک و سهم‌بندی ────────────────────────────────────────────────────
+export function isShared(t) {
+  return !!(t && t.shared);
+}
+
+// سهم‌بندیِ نرمال‌شده: اگر رکورد سهمِ ذخیره‌شده نداشته باشد، همهٔ اعضا با وزنشان
+export function splitOf(t) {
+  const ms = members();
+  if (!ms.length) return [];
+  const raw = t && Array.isArray(t.split) ? t.split : [];
+  const out = [];
+  for (const m of ms) {
+    const r = raw.find((x) => x && x.id === m.id);
+    let w;
+    if (r) w = Number(r.w) || 0;
+    else w = raw.length ? 0 : Number(m.weight) || 1;
+    if (w > 0) out.push({ id: m.id, w });
+  }
+  return out;
+}
+
+// سهمِ هر عضو به تومان؛ باقیماندهٔ گردکردن به آخرین نفر می‌رسد
+export function splitShares(t) {
+  const sh = splitOf(t);
+  const tot = sh.reduce((s, x) => s + x.w, 0);
+  if (!tot) return [];
+  const amount = txAmountToman(t) || 0;
+  const out = [];
+  let acc = 0;
+  sh.forEach((x, i) => {
+    let v;
+    if (i === sh.length - 1) v = Math.round((amount - acc) * 100) / 100;
+    else {
+      v = Math.round((amount * x.w) / tot * 100) / 100;
+      acc += v;
+    }
+    out.push({ id: x.id, amount: v, w: x.w });
+  });
+  return out;
+}
+
+// سهمِ یک عضو از یک رکوردِ مشترک (به تومان)
+export function shareOf(t, memberId) {
+  if (!isShared(t) || !memberId) return 0;
+  const s = splitShares(t).find((x) => x.id === memberId);
+  return s ? s.amount : 0;
+}
+
+// سهمِ یک عضو از همهٔ خرج‌های مشترکِ یک ماه (به تومان)
+export function sharedShareIn(mk, memberId) {
+  let sum = 0;
+  for (const t of state.transactions || []) {
+    if (!t || t.month !== mk || t.type !== 'out' || !isShared(t)) continue;
+    sum += shareOf(t, memberId);
+  }
+  return sum;
+}
+
+// ── بودجهٔ خانواده ───────────────────────────────────────────────────────────
+export function familyBudgetOf(mk) {
+  return (state.budgets[mk] && state.budgets[mk].family) || 0;
+}
+export function setFamilyBudget(mk, amount) {
+  mk = mk || curMonthKey();
+  const b = state.budgets[mk] || (state.budgets[mk] = {});
+  b.family = Math.max(0, Math.round(Number(amount) || 0));
+  save();
+}
+// سقفِ یک پاکت در بودجهٔ خانواده (نسبتِ پروفایل روی بودجهٔ خانواده)
+export function familyCatShare(mk, catId) {
+  const b = familyBudgetOf(mk);
+  const target = targetOf(catId, mk);
+  let share = Math.round((b * target) / 100);
+  if (catId === 'fun') {
+    const cap = profileFor(mk).funCap || 0;
+    if (cap > 0 && share > cap) share = cap;
+  }
+  return share;
+}
+
+// ── گزارشِ «هزینهٔ واقعیِ من» ────────────────────────────────────────────────
+// مصرفِ من = خرجِ شخصیِ من + سهمِ من از خرجِ مشترک
+// سقفِ من  = بودجهٔ شخصیِ من + سهمِ وزنیِ من از بودجهٔ خانواده
+export function realCost(mk, memberId) {
+  const personal = spentIn(mk, 'personal');
+  const sharedShare = sharedShareIn(mk, memberId);
+  const budgetPersonal = budgetOf(mk);
+  const famBudget = familyBudgetOf(mk);
+  const budgetShare = Math.round(famBudget * weightShare(memberId));
+  const total = personal + sharedShare;
+  const cap = budgetPersonal + budgetShare;
+  return {
+    personal,
+    sharedShare,
+    total,
+    budgetPersonal,
+    budgetShare,
+    familyBudget: famBudget,
+    cap,
+    pct: cap > 0 ? Math.round((total / cap) * 100) : null,
+    hidden: sharedShare,
+  };
+}
+
+// خرج‌های مشترکِ ثبت‌شده بدونِ حساب (پولی که هنوز به هیچ حسابی وصل نیست)
+export function sharedWithoutAccount(mk) {
+  return (state.transactions || []).filter(
+    (t) => t && t.month === mk && isShared(t) && t.type === 'out' && !t.accountId
+  );
+}
+
+// ── مدیریتِ اعضا (شیت) ───────────────────────────────────────────────────────
+function memberRow(m) {
+  const isMe = myMemberId() === m.id;
+  return `<div class="card" style="padding:12px;margin-bottom:8px">
+    <div class="row" style="align-items:center;gap:10px">
+      <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:600">${esc(m.name)} ${isMe ? `<span class="badge">${tr('من')}</span>` : ''}</div>
+        <div class="small muted">${tr('وزن {w} · سهم {p} از مشترک', { w: toFa(m.weight), p: toFa(Math.round(weightShare(m.id) * 100)) + '٪' })}</div>
+      </div>
+      <button class="btn sm" onclick="famEditMember('${m.id}')">${tr('act.edit')}</button>
+      <button class="btn sm ghost" onclick="famRemoveMember('${m.id}')">${icon('trash')}</button>
+    </div>
+    <div class="row" style="margin-top:8px;gap:6px">
+      ${isMe ? '' : `<button class="btn sm ghost" onclick="famSetMe('${m.id}')">${tr('من کن')}</button>`}
+    </div>
+  </div>`;
+}
+
+export function openMembersSheet() {
+  const ms = members();
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('اعضای خانواده')}</h2>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس تعیین می‌کند خرجِ مشترک بین چه کسانی و با چه نسبتی پخش شود.')}</div>
+    ${ms.length ? ms.map(memberRow).join('') : `<div class="empty"><span class="ib lg muted">${icon('user')}</span>${tr('هنوز عضوی اضافه نشده')}</div>`}
+    <button class="btn primary block" onclick="famAddMember()">${icon('plus')} ${tr('افزودن عضو')}</button>
+    <div class="hint" style="margin-top:10px">${tr('با اضافه‌شدنِ اولین عضو، دکمهٔ «مشترک» در فرمِ تراکنش و گزارشِ «هزینهٔ واقعیِ من» روشن می‌شود.')}</div>
+  `);
+}
+
+export function famAddMember() {
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('افزودن عضو')}</h2>
+    <div class="field"><label>${tr('اسم')}</label>
+      <input class="input" id="famName" placeholder="${tr('مثلاً: مادر')}">
+    </div>
+    <div class="field"><label>${tr('وزن')}</label>
+      <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="1">
+      <div class="hint">${tr('بزرگ‌تر یعنی سهمِ بیشتر از خرجِ مشترک. پیش‌فرض ۱ است.')}</div>
+    </div>
+    <button class="btn primary block" onclick="famSaveMember()">${tr('ثبت')}</button>
+  `);
+}
+
+export function famSaveMember() {
+  const name = String((document.getElementById('famName') || {}).value || '').trim();
+  if (!name) {
+    toast(tr('اسم را بنویس'));
+    return;
+  }
+  const w = Number((document.getElementById('famWeight') || {}).value) || 1;
+  addMember(name, w);
+  closeModal();
+  openMembersSheet();
+  import('./view.js').then((m) => m.render());
+}
+
+export function famEditMember(id) {
+  const m = memberById(id);
+  if (!m) return;
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('ویرایشِ عضو')}</h2>
+    <div class="field"><label>${tr('اسم')}</label>
+      <input class="input" id="famName" value="${esc(m.name)}">
+    </div>
+    <div class="field"><label>${tr('وزن')}</label>
+      <input class="input" id="famWeight" type="number" step="any" min="0" inputmode="decimal" value="${m.weight}">
+    </div>
+    <button class="btn primary block" onclick="famSaveEdit('${m.id}')">${tr('ثبت')}</button>
+  `);
+}
+
+export function famSaveEdit(id) {
+  const name = String((document.getElementById('famName') || {}).value || '').trim();
+  const w = Number((document.getElementById('famWeight') || {}).value);
+  updateMember(id, { name, weight: w > 0 ? w : undefined });
+  closeModal();
+  openMembersSheet();
+  import('./view.js').then((m) => m.render());
+}
+
+export function famRemoveMember(id) {
+  const m = memberById(id);
+  if (!m) return;
+  const n = (state.transactions || []).filter(
+    (t) => isShared(t) && Array.isArray(t.split) && t.split.some((x) => x && x.id === id)
+  ).length;
+  const msg = n
+    ? tr('{n} خرجِ مشترک سهمِ {name} داشت؛ با حذفش سهمش از آن‌ها می‌رود.', { n: toFa(n), name: m.name })
+    : tr('{name} از اعضای خانواده حذف شود؟', { name: m.name });
+  openModal(`
+    <div style="text-align:center;padding:10px 4px">
+      <span class="ib lg red" style="margin-bottom:12px">${icon('trash')}</span>
+      <p style="font-size:15px;margin:0 0 18px">${esc(msg)}</p>
+      <div class="row">
+        <button class="btn" style="flex:1" onclick="openMembersSheet()">${tr('انصراف')}</button>
+        <button class="btn danger" style="flex:1" onclick="famDoRemove('${m.id}')">${tr('بله، حذف کن')}</button>
+      </div>
+    </div>`);
+}
+
+export function famDoRemove(id) {
+  removeMember(id);
+  closeModal();
+  openMembersSheet();
+  import('./view.js').then((m) => m.render());
+}
+
+export function famSetMe(id) {
+  setMyMemberId(id);
+  openMembersSheet();
+  import('./view.js').then((m) => m.render());
+}
+
+// ── پیش‌نمایشِ اثرِ اشتراک‌گذاری / لغوِ اشتراکِ حساب ─────────────────────────
+// قبل از تغییر وضعیت نشان می‌دهد چه اتفاقی برای حساب، تاریخچه، دسترسی، موجودی و
+// گزارش‌ها می‌افتد. سهم‌های تاریخی هیچ‌وقت پاک نمی‌شوند.
+export function accountSharePreview(acctId, toScope) {
+  const a = accountById(acctId);
+  if (!a) return;
+  const from = a.scope === 'shared' ? 'shared' : 'private';
+  const to = toScope === 'shared' ? 'shared' : 'private';
+  if (from === to) return;
+  const txs = (state.transactions || []).filter((t) => t && t.accountId === acctId);
+  const sharedTxs = txs.filter((t) => isShared(t));
+  const bal = accountCurrent(a);
+  const ms = members();
+  const share = to === 'shared';
+  const rows = [
+    [tr('حساب'), a.name],
+    [tr('وضعیتِ دسترسی'), share ? tr('اشتراکی با خانواده') : tr('شخصی')],
+    [tr('سندهای این حساب'), toFa(txs.length)],
+    [tr('سندهای مشترکِ روی این حساب'), toFa(sharedTxs.length)],
+    [tr('موجودی'), fmtShort(bal) + (share ? (a.showBalance ? tr(' · برای بقیه دیده می‌شود') : tr(' · برای بقیه پنهان است')) : '')],
+    [tr('گزارشِ «هزینهٔ واقعیِ من»'), share
+      ? tr('از این پس خرج‌های این حساب هم در دفترِ مشترکِ خانواده دیده می‌شود.')
+      : tr('سندهای قبلی این حساب سرِ جایشان می‌مانند؛ فقط از این پس بقیهٔ خانواده آن را نمی‌بینند.')],
+  ];
+  const warn = [];
+  if (share && !ms.length) warn.push(tr('هنوز عضوی برای خانواده تعریف نشده؛ اول اعضا را اضافه کن.'));
+  if (share && txs.length && !sharedTxs.length) warn.push(tr('سندهای این حساب شخصی‌اند و به تگِ مشترک تغییر نمی‌کنند.'));
+  if (!share && sharedTxs.length) warn.push(tr('{n} سندِ مشترک روی این حساب هست؛ با لغوِ اشتراک، دسترسیِ خانواده به آن‌ها در فایلِ مشترک از بین می‌رود ولی رکوردها پاک نمی‌شوند.', { n: toFa(sharedTxs.length) }));
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${share ? tr('این حساب را مشترک کنیم؟') : tr('اشتراکِ این حساب لغو شود؟')}</h2>
+    <div class="bullets" style="margin:10px 0">
+      ${rows.map((r) => `<div class="bl"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}
+    </div>
+    ${warn.length ? `<div class="hint" style="color:var(--orange)">${warn.map((w) => esc(w)).join('<br>')}</div>` : ''}
+    <div class="row" style="margin-top:14px">
+      <button type="button" class="btn" style="flex:1" onclick="closeModal()">${tr('انصراف')}</button>
+      <button type="button" class="btn primary" style="flex:1" onclick="famConfirmAccountScope('${acctId}','${to}')">${share ? tr('مشترک کن') : tr('لغوِ اشتراک')}</button>
+    </div>
+  `);
+}
+
+// دکمهٔ سریعِ اشتراک/لغوِ اشتراکِ یک حساب (همیشه با پیش‌نمایشِ اثر)
+export function famShareToggle(acctId) {
+  const a = accountById(acctId);
+  if (!a) return;
+  const to = a.scope === 'shared' ? 'private' : 'shared';
+  accountSharePreview(acctId, to);
+}
+
+// اعمالِ نهاییِ تغییرِ دامنهٔ حساب (پس از تأیید)
+export function famConfirmAccountScope(acctId, toScope) {
+  const a = accountById(acctId);
+  if (!a) return;
+  // اگر از فرمِ حساب آمده، همان ذخیرهٔ معوق اعمال می‌شود (نام، نوع، موجودیِ اولیه …)
+  import('./forms.js').then((m) => {
+    if (m.applyPendingAccountSave && m.applyPendingAccountSave()) {
+      toast(a.scope === 'shared' ? tr('حساب مشترک شد') : tr('اشتراکِ حساب لغو شد'));
+      return;
+    }
+    a.scope = toScope === 'shared' ? 'shared' : 'private';
+    if (a.scope !== 'shared') a.showBalance = false;
+    a.updatedAt = Date.now();
+    save();
+    closeModal();
+    import('./view.js').then((v) => v.render());
+    toast(a.scope === 'shared' ? tr('حساب مشترک شد') : tr('اشتراکِ حساب لغو شد'));
+  });
+}
+
+// ── پاکت‌های خرجِ مشترک در برابرِ بودجهٔ خانواده ───────────────────────────
+export function familyPocketHtml(mk) {
+  const famB = familyBudgetOf(mk);
+  if (!famB) return '';
+  const cats = CATS.filter((c) => !c.loan && c.id !== 'waste');
+  const rows = cats.map((c) => {
+    const spent = catSpent(mk, c.id, 'shared');
+    const ceil = familyCatShare(mk, c.id);
+    return { c, spent, ceil };
+  }).filter((r) => r.spent > 0 || r.ceil > 0);
+  if (!rows.length) return '';
+  const maxV = Math.max(1, ...rows.map((r) => Math.max(r.spent, r.ceil)));
+  const W = 100;
+  const body = rows.map(({ c, spent, ceil }) => {
+    const tw = (ceil / maxV) * W;
+    const sw = Math.min(W, (spent / maxV) * W);
+    const over = ceil > 0 && spent > ceil;
+    const left = Math.max(0, ceil - spent);
+    return `<div class="brow ${over ? 'over' : ''}" style="--c:${c.color}">
+      <div class="brow-head">
+        <span class="brow-ic">${icon('cat_' + c.id)}</span>
+        <span class="brow-name">${c.label}</span>
+        <span class="brow-pct">${ceil > 0 ? tr('rep.ofShare', { pct: toFa(Math.round((spent / ceil) * 100)) }) : tr('pk.noCeil')}</span>
+      </div>
+      <svg class="bullet" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
+        <rect class="b-track" x="0" y="0" width="100" height="14" rx="7"/>
+        ${tw > 0 ? `<rect class="b-target" x="${(W - tw).toFixed(2)}" y="0" width="${tw.toFixed(2)}" height="14" rx="7"/>` : ''}
+        ${sw > 0 ? `<rect class="b-actual" x="${(W - sw).toFixed(2)}" y="4" width="${sw.toFixed(2)}" height="6" rx="3"/>` : ''}
+      </svg>
+      <div class="brow-foot">
+        <span>${fmtShort(spent)}</span>
+        <span class="${over ? 'red' : 'muted'}">${ceil > 0 ? (over ? tr('rep.overPlan', { amt: fmtShort(spent - ceil) }) : tr('rep.left', { amt: fmtShort(left) })) : tr('pk.noCeil')}</span>
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+      <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('پاکت‌های خانواده')}</h3>
+      <span class="small muted">${tr('بودجهٔ خانواده {b}', { b: fmtShort(famB) })}</span>
+    </div>
+    <div class="bullets">${body}</div>
+  </div>`;
+}
+
+// ── انتخابِ عضو برای گزارش ─────────────────────────────────────────────────
+let reportMember = '';
+export function famSelect(id) {
+  reportMember = id || '';
+  import('./view.js').then((m) => m.render());
+}
+export function currentReportMember() {
+  const ms = members();
+  return reportMember && memberById(reportMember) ? reportMember : myMemberId() || (ms[0] || {}).id || '';
+}
+
+// ── خروجی‌های «بدون حساب»: دیدن و وصل‌کردن به حساب ──────────────────────────
+export function famOpenNoAccount(mk) {
+  const list = sharedWithoutAccount(mk);
+  if (!list.length) {
+    toast(tr('خرجِ مشترکِ بدونِ حسابی نیست'));
+    return;
+  }
+  const rows = list
+    .map((t) => {
+      const payer = t.payerId ? memberName(t.payerId) : tr('—');
+      return `<div class="item">
+        <div class="ib" onclick="openTxForm(findTx('${t.id}'))">${icon('arrowOut')}</div>
+        <div class="mid" onclick="openTxForm(findTx('${t.id}'))">
+          <div class="t1">${esc(t.note || tr('tx.expense'))}</div>
+          <div class="t2">${tr('پرداخت‌کننده: {n}', { n: esc(payer) })} · ${fmtShort(t.amount || 0)}</div>
+        </div>
+        <div class="amt-col">
+          <button class="btn sm" onclick="famAttachAccount('${t.id}')">${tr('وصل به حساب')}</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+  openModal(`
+    <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('خرجِ مشترکِ بدونِ حساب')}</h2>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('این خرج‌ها ثبت شده‌اند ولی به هیچ حسابی وصل نیستند. وصل‌کردنشان فقط حساب را درست می‌کند؛ سهم‌بندی و پرداخت‌کننده عوض نمی‌شود.')}</div>
+    ${rows}
+  `);
+}
+
+// وصل‌کردنِ یک خرجِ بدونِ حساب به یک حساب — سهم‌بندی/پرداخت‌کننده/پاکت دست‌نخورده
+export function famAttachAccount(txId) {
+  const t = (state.transactions || []).find((x) => x.id === txId);
+  if (!t) return;
+  const accts = activeAccounts();
+  if (!accts.length) {
+    toast(tr('اول یک حساب بساز'));
+    return;
+  }
+  openSubModal(`
+    <button class="x" onclick="closeSubModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('وصل به کدام حساب؟')}</h2>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('فقط موجودی و حسابِ این خرج درست می‌شود.')}</div>
+    ${accts.map((a) => `<button type="button" class="item" style="width:100%;text-align:right;cursor:pointer" onclick="famDoAttach('${t.id}','${a.id}')">
+        <div class="ib">${icon('card')}</div>
+        <div class="mid"><div class="t1">${esc(a.name)}</div><div class="t2">${esc(institutionOf(a) || tr(a.type))}${a.scope === 'shared' ? ' · ' + tr('اشتراکی') : ''}</div></div>
+      </button>`).join('')}
+  `);
+}
+
+export function famDoAttach(txId, acctId) {
+  const t = (state.transactions || []).find((x) => x.id === txId);
+  if (!t) return;
+  const a = accountById(acctId);
+  if (!a) return;
+  const prev = t.accountId;
+  t.accountId = acctId;
+  t.updatedAt = Date.now();
+  save();
+  closeSubModal();
+  closeModal();
+  import('./view.js').then((m) => m.render());
+  toast(tr('به حسابِ {n} وصل شد', { n: a.name }));
+}
+
+// ── کارتِ خانواده در گزارش ───────────────────────────────────────────────────
+export function familyCardHtml(mk, selId) {
+  const ms = members();
+  if (!ms.length) {
+    // نقطهٔ ورودِ خانواده: یک نوارِ باریک، نه کارتِ بزرگ
+    return `<div class="hint" style="display:flex;align-items:center;gap:8px;justify-content:space-between">
+      <span>${icon('user')} ${tr('اعضای خانواده را اضافه کن تا خرجِ مشترک تقسیم شود.')}</span>
+      <button type="button" class="btn sm" onclick="openMembersSheet()">${tr('افزودن عضو')}</button>
+    </div>`;
+  }
+  const me = myMemberId();
+  const cur = selId || currentReportMember() || me || (ms[0] && ms[0].id) || '';
+  const m = memberById(cur);
+  if (!m) return '';
+  const rc = realCost(mk, cur);
+  const famB = familyBudgetOf(mk);
+  const famSpent = spentIn(mk, 'shared');
+  const chips = ms
+    .map((x) => `<button type="button" class="chip ${x.id === cur ? 'on' : ''}" style="${x.id === cur ? 'background:' + colorOf(x.id) : ''}" onclick="famSelect('${x.id}')">${esc(x.name)}${x.id === me ? ' · ' + tr('من') : ''}</button>`)
+    .join('');
+  const pctTxt = rc.pct == null ? '' : tr('{p}٪ از سقف', { p: toFa(rc.pct) });
+  const noAcc = sharedWithoutAccount(mk);
+  const rows = [
+    [tr('خرجِ شخصیِ من'), fmtShort(rc.personal)],
+    [tr('سهمِ من از مشترک'), fmtShort(rc.sharedShare)],
+    [tr('هزینهٔ واقعیِ ماه'), fmtShort(rc.total)],
+    [tr('سقفِ من'), fmtShort(rc.cap) + (pctTxt ? ' · ' + pctTxt : '')],
+  ];
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('خانواده')}</h3>
+      <button class="btn sm ghost" onclick="openMembersSheet()">${tr('اعضا')}</button>
+    </div>
+    <div class="chips" style="margin-bottom:10px">${chips}</div>
+    <div class="bullets">
+      ${rows.map((r) => `<div class="bl"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}
+    </div>
+    <div class="hint" style="margin-top:8px">${tr('هزینهٔ پنهانِ {n}: {v} — خرجی که از حسابِ خودت کم نشد ولی مصرفش مالِ تو بود', { n: esc(m.name), v: fmtShort(rc.hidden) })}</div>
+    ${famB ? `<div class="hint" style="margin-top:6px">${tr('بودجهٔ خانواده {b} · خرجِ مشترک {s}', { b: fmtShort(famB), s: fmtShort(famSpent) })}</div>` : ''}
+    ${noAcc.length ? `<button type="button" class="btn sm ghost" style="margin-top:8px" onclick="famOpenNoAccount('${mk}')">${icon('info')} ${tr('{n} خرجِ مشترکِ بدونِ حساب ({v})', { n: toFa(noAcc.length), v: fmtShort(noAcc.reduce((s, t) => s + (t.amount || 0), 0)) })}</button>` : ''}
+  </div>`;
+}

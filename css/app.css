@@ -950,6 +950,10 @@ body.onboarding{overflow:hidden}
 .subbox{animation:subIn .22s ease}
 @keyframes subIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
 .catbox.shake{animation:shake .5s ease}
+.btn.shake{animation:shake .5s ease}
+/* دکمهٔ «مشترک» وقتی روشن است */
+#txSharedBtn.on{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+#txSharedBtn.on .small{color:var(--accent-ink);opacity:.85}
 @keyframes shake{0%,100%{transform:none}20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
 .tx-recap{background:var(--card2);border-radius:var(--r-md);padding:var(--sp-3) var(--sp-4);margin:8px 0 var(--sp-4)}
 .tx-recap .t1{font-weight:800;font-size:var(--fs-md)}

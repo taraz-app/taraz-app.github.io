@@ -39,6 +39,7 @@ import {
   institutionOf, baseCur, currencyInfo, curName, setTargetMonth,
   isRefundTx, isReversed, refundedInTxUnit } from './state.js';
 import { reflectRow } from './reflect.js';
+import { isShared, memberName, splitShares, shareOf, members, myMemberId, colorOf, hasFamily, familyCardHtml, familyPocketHtml, famSelect, famOpenNoAccount, realCost } from './family.js';
 import { cardHtml, bankOf, curIconHtml, exchangeOf, exchangeIconHtml } from './cards.js';
 
 export let txMonth = curMonthKey();
@@ -245,6 +246,8 @@ function txRow(t, opts = {}) {
     (t.debtId ? '<span class="badge">' + tr('tx.badge.debt') + '</span>' : '') +
     (t.planId ? '<span class="badge">' + esc(t.planTag || tr('tx.badge.plan')) + '</span>' : '') +
     (t.cat === 'waste' && t.reflect ? '<span class="badge" style="color:var(--red)">' + tr('tx.badge.reflect') + '</span>' : '') +
+    (isShared(t) ? '<span class="badge" style="color:var(--accent)">' + tr('مشترک') + '</span>' : '') +
+    (!a && t.type === 'out' && !isTransfer(t) ? '<span class="badge" style="color:var(--orange)">' + tr('بدون حساب') + '</span>' : '') +
     (a && a.currency && a.currency !== baseCur() ? '<span class="badge">' + esc(curName(a.currency)) + '</span>' : '');
   const item = `<div class="item" data-tx="${t.id}" onclick="openTxForm(findTx('${t.id}'))">
       <div class="ic" style="background:${color.startsWith('var') ? color.replace(')', '-soft)') : color + '22'};color:${color}">${icon(icName)}</div>
@@ -554,6 +557,12 @@ export function renderReport() {
 
   html += lightsHtml(mk);
 
+  // کارتِ خانواده: هزینهٔ واقعیِ من، سهمِ مشترک و بودجهٔ خانواده
+  const famCard = familyCardHtml(mk);
+  if (famCard) html += famCard;
+  const famPockets = familyPocketHtml(mk);
+  if (famPockets) html += famPockets;
+
   html += `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
       <h3 style="margin:0;display:flex;align-items:center">${tr('rep.pockets')}${infoTip(budget ? tr('rep.tipBudget') : tr('rep.tipNoBudget'))}</h3>
@@ -644,12 +653,15 @@ function acctRow(a) {
     <div class="ib ${cls}" onclick="openAccountLedger('${a.id}')">${icon(accountIcon(a.type))}</div>
     <div class="mid" onclick="openAccountLedger('${a.id}')">
       <div class="t1">${esc(a.name)}${a.last4 ? ` <span class="badge">•••• ${toFa(a.last4)}</span>` : ''}</div>
-      <div class="t2">${esc(tr(a.type))}${isForeign ? ` · <span class="badge cur">${curIconHtml(a.currency)}${esc(curName(a.currency))}</span>${rate ? ` <span class="faint">${tr('acc.rate', { r: fmtShort(rate) })}</span>` : ''}` : ''}</div>
+      <div class="t2">${esc(tr(a.type))}${isForeign ? ` · <span class="badge cur">${curIconHtml(a.currency)}${esc(curName(a.currency))}</span>${rate ? ` <span class="faint">${tr('acc.rate', { r: fmtShort(rate) })}</span>` : ''}` : ''}${a.scope === 'shared' ? ` · <span class="badge" style="color:var(--accent)">${tr('اشتراکی')}${a.showBalance ? ' · ' + tr('موجودی معلوم') : ' · ' + tr('موجودی پنهان')}</span>` : ''}</div>
     </div>
     <div class="amt-col">
       <div class="amt ${bal >= 0 ? 'in' : 'out'}">${isForeign ? fmt(bal) : fmtShort(bal)}</div>
       ${isForeign ? `<div class="bal">${rate ? '≈ ' + fmtShort(bal * rate) : tr('acc.noRate')}</div>` : ''}
-      <button class="btn sm" style="margin-top:6px" onclick="openAccountForm(findAccount('${a.id}'))">${tr('act.edit')}</button>
+      <div class="row" style="gap:4px;margin-top:6px;justify-content:flex-end">
+        <button class="btn sm ghost" onclick="famShareToggle('${a.id}')" title="${a.scope === 'shared' ? tr('لغوِ اشتراک') : tr('اشتراک با خانواده')}">${icon(a.scope === 'shared' ? 'eyeOff' : 'user')}</button>
+        <button class="btn sm" onclick="openAccountForm(findAccount('${a.id}'))">${tr('act.edit')}</button>
+      </div>
     </div>
   </div>`;
 }

@@ -7,7 +7,7 @@ import { cardHtml, cardDigits, luhnOk, bankByBin, bankByName, fmtCardNo, allBank
 import { apickHtml, apickSetExclude, acctVisual, acctBalText } from './acctpick.js';
 import { jalaliNow, monthOfISO, fmtDate, monthLabel, curMonthKey, shiftMonth, bookNow, bookCalendar } from './jalali.js';
 import { jalaliMonths, gregMonths } from './i18n.js';
-import { closeModal, openModal, askConfirm } from './modal.js';
+import { closeModal, openModal, openSubModal, closeSubModal, askConfirm } from './modal.js';
 import { render } from './view.js';
 import {
   ACCT_TYPES,
@@ -38,6 +38,7 @@ import {
 import { t as tr } from './i18n.js';
 import { titleChipsHtml, subChipsHtml, lookupTitle, learnTitle, subsFor, subLabel, subTotals } from './subs.js';
 import { pickSub } from './subsui.js';
+import { members, hasFamily, memberById, myMemberId, memberName, colorOf, splitOf, splitShares, shareOf, isShared } from './family.js';
 
 const LAST_ACCT_KEY = 'capital_last_account';
 const LAST_TRANSFER_KEY = 'capital_last_transfer';
@@ -108,6 +109,11 @@ function readCurrencyChoice(prefix) {
 let editingTxId = null;
 let txReturnTo = ''; // فراخوانیِ صفحه‌ای که فرم از آن باز شده؛ بعد از ذخیره/حذف همان‌جا برمی‌گردیم
 let editingAcctId = null;
+// دامنهٔ حساب: شخصی (فقط صاحبش) یا اشتراکی (خانواده می‌بیند و خرج ثبت می‌کند)
+let acctScope = 'private';
+let acctShowBal = false;
+// ذخیرهٔ معوقِ حساب وقتی دامنه‌اش عوض می‌شود (تا اول پیش‌نمایشِ اثر نشان داده شود)
+let pendingAcctSave = null;
 let editingInvId = null;
 let editingTransferPair = null;
 let transferStoredRates = {};
@@ -121,6 +127,10 @@ function txSubBlockHtml(cat, sub) {
   return subChipsHtml(cat, sub, 'setTxSub');
 }
 let txSubSuggested = false;
+// حالتِ «مشترک»: سهم‌کنندگان و وزنشان + پرداخت‌کننده
+let txShared = false;
+let txSplit = [];
+let txPayer = '';
 // برچسب‌های تفریح: 'social' (با دیگران) · 'play' (بازی: خودت بازیگر بودی)
 let txTags = [];
 export const FUN_TAGS = [
@@ -275,6 +285,9 @@ export function openTxForm(tx, opts) {
   draftLines = tx && isInvoice(tx) ? tx.lines.map((l) => Object.assign({}, l, { amount: l.disc > 0 && l.gross > 0 ? l.gross : l.amount })) : [];
   txSub = tx && !isInvoice(tx) ? tx.sub || '' : (pre.sub || '');
   txTags = tx && Array.isArray(tx.tags) ? tx.tags.slice() : [];
+  txShared = !!(tx && tx.shared);
+  txSplit = tx && Array.isArray(tx.split) ? tx.split.map((x) => ({ id: x.id, w: Number(x.w) || 0 })) : [];
+  txPayer = (tx && tx.payerId) || '';
 
   const selectedAccountId = tx ? tx.accountId : pre.accountId || lastAccountId();
   const selectedAccount = accountById(selectedAccountId);
@@ -330,8 +343,10 @@ export function openTxForm(tx, opts) {
       </div>
     </div>
     <div class="field"><label>${tr('از کدام حساب؟')}</label>
-      ${apickHtml({ id: 'txAccount', selected: selectedAccountId, onchange: 'syncTxAmountLabel()' })}
+      <div id="txAccountWrap">${txAccountPickerHtml(selectedAccountId)}</div>
     </div>
+    <button type="button" class="btn block ${txShared ? 'primary on' : ''}" id="txSharedBtn" style="margin:-2px 0 12px;${type === 'in' ? 'display:none' : ''}" onclick="txSharedToggle()">${icon('user')} ${tr('این خرج مشترک است')} <span class="small muted">· ${tr('سهمش بین اعضای خانواده پخش شود')}</span></button>
+    <div id="txSharedWrap" style="margin:-6px 0 12px">${txSharedBlockHtml()}</div>
     <button type="button" class="btn block" id="txInstallBtn" style="margin:-2px 0 12px;${type === 'in' || isEdit ? 'display:none' : ''}" onclick="txToInstallmentPlan()">${icon('calendar')} ${tr('قسطی است')} <span class="small muted">· ${tr('این خرید را با اقساط ثبت کن')}</span></button>
     <div class="row" style="flex-wrap:nowrap">
       <div class="field col" style="min-width:0"><label>${tr('تاریخ')}</label>
@@ -380,6 +395,141 @@ export function openTxForm(tx, opts) {
   } else if (type === 'in') {
     applyTxModeUi();
   }
+}
+
+// ── حالتِ مشترک: سهم‌کنندگان، وزن‌ها و پرداخت‌کننده ─────────────────────────
+// انتخابگرِ حساب: در حالتِ مشترک همهٔ حساب‌ها می‌آیند (حتی حسابِ شخصیِ خودم) و
+// «بدون حساب» هم ممکن است؛ در حالتِ شخصی فقط حساب‌های شخصی می‌آیند.
+function txAccountPickerHtml(selected) {
+  return apickHtml({
+    id: 'txAccount',
+    selected: selected || '',
+    // «بدون حساب» فقط در حالتِ مشترک: خرجِ مشترک می‌تواند هنوز به هیچ حسابی وصل نباشد
+    allowNone: txShared,
+    noneLabel: tr('بدون حساب'),
+    onchange: 'txAccountChanged()',
+  });
+}
+
+// خلاصهٔ حالتِ مشترک داخلِ فرم
+function txSharedBlockHtml() {
+  if (!txShared) return '';
+  const sh = splitOf({ shared: true, split: txSplit });
+  const names = sh.map((x) => `${memberName(x.id)} ${toFa(x.w)}`).join(' · ');
+  const payer = txPayer ? memberName(txPayer) : '';
+  const acc = accountById((document.getElementById('txAccount') || {}).value);
+  return `<div class="card" style="padding:12px">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+      <div style="font-weight:600">${icon('user')} ${tr('سهم‌کنندگان')}</div>
+      <button type="button" class="btn sm" onclick="txOpenSplitSheet()">${tr('تغییر')}</button>
+    </div>
+    <div class="small muted" style="margin-top:6px">${tr('سهم: {n}', { n: names || tr('هنوز کسی انتخاب نشده') })}</div>
+    <div class="small muted">${tr('پرداخت‌کننده: {n}', { n: payer || tr('—') })} · ${tr('از حساب: {a}', { a: acc ? esc(acc.name) : tr('بدون حساب') })}</div>
+  </div>`;
+}
+
+export function txSharedToggle() {
+  if (!hasFamily()) {
+    toast(tr('اول اعضای خانواده را اضافه کن'));
+    import('./family.js').then((m) => m.openMembersSheet());
+    return;
+  }
+  txShared = !txShared;
+  if (txShared) {
+    if (!txSplit.length) txSplit = members().map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
+    if (!txPayer) txPayer = myMemberId() || (members()[0] || {}).id || '';
+  }
+  txPaintShared();
+}
+
+// تگِ مشترک مستقل از نوعِ حساب است: انتخابِ حسابِ اشتراکی، خرج را خودکار «مشترک»
+// نمی‌کند؛ فقط یک یادآوری می‌دهد که اگر خرج برای خانواده بود، «مشترک» را بزن.
+export function txAccountChanged() {
+  const a = accountById((document.getElementById('txAccount') || {}).value);
+  if (a && a.scope === 'shared' && !txShared) {
+    toast(tr('این حساب مشترک است. اگر این خرج مالِ خانواده بود، «مشترک» را بزن.'));
+  }
+  syncTxAmountLabel();
+  txPaintShared();
+}
+
+export function txPaintShared() {
+  const wrap = document.getElementById('txSharedWrap');
+  if (wrap) wrap.innerHTML = txSharedBlockHtml();
+  const btn = document.getElementById('txSharedBtn');
+  if (btn) {
+    btn.classList.toggle('primary', txShared);
+    btn.classList.toggle('on', txShared);
+  }
+  const aw = document.getElementById('txAccountWrap');
+  if (aw) {
+    const cur = (document.getElementById('txAccount') || {}).value || '';
+    aw.innerHTML = txAccountPickerHtml(cur);
+  }
+}
+
+export function txOpenSplitSheet() {
+  const ms = members();
+  if (!ms.length) {
+    toast(tr('اول اعضای خانواده را اضافه کن'));
+    return;
+  }
+  const cur = txSplit.length ? txSplit : ms.map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
+  openSubModal(`
+    <button class="x" onclick="txCloseSplitSheet()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('سهمِ خرجِ مشترک')}</h2>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد.')}</div>
+    ${ms.map((m) => {
+      const r = cur.find((x) => x.id === m.id);
+      const w = r ? r.w : 0;
+      return `<div class="row" style="align-items:center;gap:8px;margin-bottom:8px">
+        <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
+        <div style="flex:1;min-width:0">${esc(m.name)}</div>
+        <input class="input" style="width:88px;text-align:center" type="number" step="any" min="0" inputmode="decimal" value="${w}" oninput="txSplitSet('${m.id}', this.value)">
+      </div>`;
+    }).join('')}
+    <div class="row" style="gap:6px;margin-top:4px">
+      <button type="button" class="btn sm" style="flex:1" onclick="txSplitEqual()">${tr('برابر')}</button>
+      <button type="button" class="btn sm" style="flex:1" onclick="txSplitMine()">${tr('فقط خودم')}</button>
+    </div>
+    <div class="field" style="margin-top:12px"><label>${tr('پرداخت‌کننده')}</label>
+      <select class="input" id="txPayerSel" onchange="txPayerChanged(this.value)">
+        ${ms.map((m) => `<option value="${m.id}" ${m.id === txPayer ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+      </select>
+    </div>
+    <button class="btn primary block" onclick="txCloseSplitSheet()">${tr('ثبت')}</button>
+  `);
+}
+
+export function txCloseSplitSheet() {
+  closeSubModal();
+  txPaintShared();
+}
+
+export function txSplitSet(id, v) {
+  const w = Math.max(0, Number(v) || 0);
+  const i = txSplit.findIndex((x) => x.id === id);
+  if (i >= 0) txSplit[i].w = w;
+  else txSplit.push({ id, w });
+  txPaintShared();
+}
+
+export function txSplitEqual() {
+  txSplit = members().map((m) => ({ id: m.id, w: 1 }));
+  txOpenSplitSheet();
+  txPaintShared();
+}
+
+export function txSplitMine() {
+  const me = myMemberId() || (members()[0] || {}).id || '';
+  txSplit = me ? [{ id: me, w: 1 }] : [];
+  txOpenSplitSheet();
+  txPaintShared();
+}
+
+export function txPayerChanged(v) {
+  txPayer = v || '';
+  txPaintShared();
 }
 
 export function syncTxAmountLabel() {
@@ -1554,6 +1704,17 @@ export function saveTx() {
   const timeIn = ((document.getElementById('txTime') || {}).value || '').slice(0, 5);
   const prevTx = editingTxId ? state.transactions.find((x) => x.id === editingTxId) : null;
   const time = timeIn || (prevTx && prevTx.time) || nowHM();
+  if (txShared && !txSplit.some((x) => x.w > 0)) {
+    toast(tr('سهم‌کننده انتخاب کن'));
+    const sb = document.getElementById('txSharedBtn');
+    if (sb) {
+      sb.classList.add('shake');
+      sb.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      setTimeout(() => sb.classList.remove('shake'), 600);
+    }
+    return;
+  }
+
   const payload = {
     amount,
     accountId,
@@ -1562,6 +1723,9 @@ export function saveTx() {
     time,
     type,
     cat,
+    shared: txShared ? true : false,
+    split: txShared ? txSplit.filter((x) => x.w > 0) : [],
+    payerId: txShared ? (txPayer || '') : '',
     sub: type === 'out' && !invoice ? txSub || '' : '',
     tags: type === 'out' && !invoice && cat === 'fun' ? txTags.slice() : [],
     reflect,
@@ -2236,6 +2400,8 @@ export function delTx(id) {
 export function openAccountForm(a, presetBank) {
   editingAcctId = a ? a.id : null;
   const isEdit = !!a;
+  acctScope = a && a.scope === 'shared' ? 'shared' : 'private';
+  acctShowBal = !!(a && a.showBalance);
   if (!a && presetBank) a = { bank: presetBank, name: '', type: ACCT_TYPES[0], currency: baseCur(), initial: '' , __preset: true };
   if (a && a.__preset) { editingAcctId = null; }
   openModal(`
@@ -2274,6 +2440,20 @@ export function openAccountForm(a, presetBank) {
       <div class="small" id="aCardHint" style="margin-top:6px;min-height:1em"></div>
       <div id="aCardPreview" style="margin-top:8px">${a && (a.last4 || a.type === 'کارت بانکی') ? cardHtml({ last4: a.last4, name: a.name, bank: a.bank, bankId: a.bankId }) : ''}</div>
     </div>
+    <div class="field"><label>${tr('این حساب')}</label>
+      <div class="seg" id="aScopeSeg">
+        <button class="${acctScope === 'private' ? 'on' : ''}" data-s="private" onclick="acctScopeChanged(this)">${tr('شخصی')}</button>
+        <button class="${acctScope === 'shared' ? 'on' : ''}" data-s="shared" onclick="acctScopeChanged(this)">${tr('اشتراکی با خانواده')}</button>
+      </div>
+      <div class="small muted" style="margin-top:6px" id="aScopeHint">${acctScope === 'shared' ? tr('بقیهٔ اعضای خانواده این حساب را می‌بینند و می‌توانند ازش خرج ثبت کنند.') : tr('این حساب فقط مالِ توست؛ بقیهٔ خانواده آن را نمی‌بینند.')}</div>
+      ${isEdit && !a.__preset ? `<button type="button" class="btn sm ghost block" style="margin-top:8px" onclick="acctScopePreview()">${icon('info')} ${tr('پیش‌نمایشِ اثرِ این تغییر')}</button>` : ''}
+    </div>
+    <div class="field" id="aBalWrap" style="${acctScope === 'shared' ? '' : 'display:none'}">
+      <label class="srow" style="cursor:pointer">
+        <span class="smid"><span class="st1">${tr('موجودی برای بقیه')}</span><span class="st2">${tr('اگر خاموش باشد، بقیه فقط خرج‌های این حساب را می‌بینند، نه موجودی‌اش را.')}</span></span>
+        <span class="switch ${acctShowBal ? 'on' : ''}" onclick="event.preventDefault();acctShowBalToggle(this)"></span>
+      </label>
+    </div>
     <div class="field"><label>${tr('موجودی اولیه')}</label>
       <input class="input" id="aInit" type="number" step="any" inputmode="decimal" placeholder="${toFa(0)}" value="${a ? a.initial : ''}">
     </div>
@@ -2283,6 +2463,81 @@ export function openAccountForm(a, presetBank) {
       <button class="btn danger block" style="flex:1;margin:0" onclick="delAccount('${a.id}')">${tr('حذف این حساب')}</button>
     </div>` : ''}
   `);
+}
+
+export function acctScopeChanged(btn) {
+  acctScope = btn && btn.dataset.s === 'shared' ? 'shared' : 'private';
+  document.querySelectorAll('#aScopeSeg button').forEach((b) => b.classList.toggle('on', b === btn));
+  const w = document.getElementById('aBalWrap');
+  if (w) w.style.display = acctScope === 'shared' ? '' : 'none';
+  const h = document.getElementById('aScopeHint');
+  if (h) h.textContent = acctScope === 'shared'
+    ? tr('بقیهٔ اعضای خانواده این حساب را می‌بینند و می‌توانند ازش خرج ثبت کنند.')
+    : tr('این حساب فقط مالِ توست؛ بقیهٔ خانواده آن را نمی‌بینند.');
+}
+
+export function acctShowBalToggle(el) {
+  acctShowBal = !acctShowBal;
+  if (el) el.classList.toggle('on', acctShowBal);
+}
+
+// پیش‌نمایشِ اثرِ تغییرِ دامنهٔ حساب (چه اتفاقی برای حساب، تاریخچه، دسترسی،
+// موجودی و گزارش‌ها می‌افتد) — قبل از هر تغییری نشان داده می‌شود.
+export function acctScopePreview() {
+  if (!editingAcctId) return;
+  const cur = accountById(editingAcctId);
+  if (!cur) return;
+  const from = cur.scope === 'shared' ? 'shared' : 'private';
+  const to = acctScope === 'shared' ? 'shared' : 'private';
+  if (from === to) {
+    toast(tr('تغییری در دامنهٔ حساب نیست'));
+    return;
+  }
+  import('./family.js').then((m) => m.accountSharePreview(editingAcctId, to));
+}
+
+// داده‌های فرمِ حساب (بدون ذخیره) — برای ذخیرهٔ معوق هم استفاده می‌شود
+function collectAccountForm() {
+  const name = document.getElementById('aName').value.trim();
+  const currency = readCurrencyChoice('a');
+  const data = {
+    name,
+    bank: (document.getElementById('aBank').value || '').trim(),
+    type: document.getElementById('aType').value,
+    currency,
+    initial: parseFloat(document.getElementById('aInit').value) || 0,
+    scope: acctScope === 'shared' ? 'shared' : 'private',
+    showBalance: acctScope === 'shared' ? acctShowBal : false,
+    updatedAt: Date.now(),
+  };
+  // شمارهٔ کامل ذخیره نمی‌شود: فقط ۴ رقم آخر + شناسهٔ بانک
+  const cd = cardDigits(document.getElementById('aCard').value);
+  if (cd) {
+    data.last4 = cd.slice(-4);
+    const b = bankByBin(cd) || bankByName(data.bank);
+    data.bankId = b ? b.id : '';
+  } else if (!editingAcctId) {
+    data.last4 = '';
+    const b = bankByName(data.bank);
+    data.bankId = b ? b.id : '';
+  } else {
+    const b = bankByName(data.bank);
+    if (b) data.bankId = b.id;
+  }
+  return data;
+}
+
+// اعمالِ ذخیرهٔ معوقِ حساب (بعد از تأییدِ پیش‌نمایشِ اثر)
+export function applyPendingAccountSave() {
+  if (!pendingAcctSave || !editingAcctId) return false;
+  const a = accountById(editingAcctId);
+  if (!a) return false;
+  Object.assign(a, pendingAcctSave);
+  pendingAcctSave = null;
+  save();
+  closeModal();
+  render();
+  return true;
 }
 
 // بایگانی: حساب از فهرست‌ها و انتخاب‌گرها کنار می‌رود، اما تراکنش‌ها و گزارش‌های گذشته دست‌نخورده می‌مانند
@@ -2519,19 +2774,23 @@ export function saveAccount() {
     toast(tr('نام حساب را بنویس'));
     return;
   }
+  // تغییرِ دامنهٔ حساب ⇒ اول پیش‌نمایشِ اثر (حساب/تاریخچه/دسترسی/موجودی/گزارش)
+  if (editingAcctId) {
+    const cur = accountById(editingAcctId);
+    const from = cur && cur.scope === 'shared' ? 'shared' : 'private';
+    const to = acctScope === 'shared' ? 'shared' : 'private';
+    if (from !== to) {
+      pendingAcctSave = collectAccountForm();
+      import('./family.js').then((m) => m.accountSharePreview(editingAcctId, to));
+      return;
+    }
+  }
   const currency = readCurrencyChoice('a');
   if (!currency) {
     toast(tr('نام واحد پول را بنویس'));
     return;
   }
-  const data = {
-    name,
-    bank: (document.getElementById('aBank').value || '').trim(),
-    type: document.getElementById('aType').value,
-    currency,
-    initial: parseFloat(document.getElementById('aInit').value) || 0,
-    updatedAt: Date.now(),
-  };
+  const data = collectAccountForm();
   // شمارهٔ کامل ذخیره نمی‌شود: فقط ۴ رقم آخر + شناسهٔ بانک
   const cd = cardDigits(document.getElementById('aCard').value);
   if (cd) {
@@ -2858,7 +3117,12 @@ export function openBudgetForm(mk) {
     <div class="field"><label>${tr('مبلغ بودجه')} (${curName(baseCur())})</label>
       <input class="input" id="bAmount" type="number" step="any" inputmode="decimal" min="0" placeholder="${tr('مثلاً 15000000')}" value="${b ? b.amount : ''}">
       ${avgIncomeChipsHtml(mk)}
+      <div class="hint">${tr('بودجهٔ شخصیِ توست؛ خرجِ مشترکِ خانواده از آن جدا حساب می‌شود.')}</div>
     </div>
+    ${hasFamily() ? `<div class="field"><label>${tr('بودجهٔ خانواده')} (${curName(baseCur())})</label>
+      <input class="input" id="bFamilyAmount" type="number" step="any" inputmode="decimal" min="0" placeholder="${tr('مثلاً 20000000')}" value="${b && b.family ? b.family : ''}">
+      <div class="hint">${tr('سقفِ خرجِ مشترکِ خانواده. این عدد بین اعضا خودکار تقسیم نمی‌شود.')}</div>
+    </div>` : ''}
     <button class="btn primary block" onclick="saveBudget()">${b ? tr('ذخیره تغییرات') : tr('ذخیره بودجه')}</button>
   `);
 }
@@ -2896,7 +3160,9 @@ export function saveBudget() {
   const m = mv.includes('/') ? parseInt(mv.split('/')[1], 10) : parseInt(mv, 10);
   const y = mv.includes('/') ? parseInt(mv.split('/')[0], 10) : parseInt(document.getElementById('bYear').value, 10);
   const mk = y + '/' + String(m).padStart(2, '0');
-  state.budgets[mk] = { amount, updatedAt: Date.now() };
+  const famEl = document.getElementById('bFamilyAmount');
+  const fam = famEl ? Math.max(0, Math.round(Number(famEl.value) || 0)) : (state.budgets[mk] && state.budgets[mk].family) || 0;
+  state.budgets[mk] = { amount, family: fam, updatedAt: Date.now() };
   save();
   closeModal();
   render();

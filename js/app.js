@@ -23,7 +23,7 @@ import { guideAfterRender } from './guide.js';
 import { celebrateAfterRender } from './clarity.js';
 import { showDueNotice } from './notice.js';
 import { renderAll, fitNumbers, setTodayLabel, resetMonths, txShift, repShift, togglePocket, toggleAcctGroup } from './render.js';
-import { txfQuery, txfKind, txfToggle, txfSet, txfClear, txfOpen, txfDraft, txfDraftRange, txfDraftAmt, txfDraftClear, txfApply } from './txfilter.js';
+import { txfQuery, txfKind, txfToggle, txfSet, txfClear, txfOpen, txfDraft, txfDraftRange, txfDraftScope, txfDraftAmt, txfDraftClear, txfApply } from './txfilter.js';
 import {
   delDebt,
   enableDebtReminders,
@@ -219,7 +219,16 @@ import {
   qaChooseAccount,
   qaMore,
   qaSave,
+  txSharedToggle, txAccountChanged, txPaintShared, txOpenSplitSheet, txCloseSplitSheet,
+  txSplitSet, txSplitEqual, txSplitMine, txPayerChanged,
+  acctScopeChanged, acctShowBalToggle,
 } from './forms.js';
+import {
+  openMembersSheet, famAddMember, famSaveMember, famEditMember, famSaveEdit,
+  famRemoveMember, famDoRemove, famSetMe, famSelect, famOpenNoAccount,
+  famAttachAccount, famDoAttach, famShareToggle, famConfirmAccountScope,
+  accountSharePreview,
+} from './family.js';
 
 setRender(() => {
   renderAll();
@@ -403,7 +412,7 @@ function findInvest(id) {
 }
 
 Object.assign(window, {
-  txfQuery, txfKind, txfToggle, txfSet, txfClear, txfOpen, txfDraft, txfDraftRange, txfDraftAmt, txfDraftClear, txfApply,
+  txfQuery, txfKind, txfToggle, txfSet, txfClear, txfOpen, txfDraft, txfDraftRange, txfDraftScope, txfDraftAmt, txfDraftClear, txfApply,
   curStats,
   openPlanForm: inst.openPlanForm,
   plPickSub: inst.plPickSub,
@@ -482,6 +491,32 @@ Object.assign(window, {
   onTxNoteInput,
   saveTx,
   cancelTxForm,
+  txSharedToggle,
+  txAccountChanged,
+  txPaintShared,
+  txOpenSplitSheet,
+  txCloseSplitSheet,
+  txSplitSet,
+  txSplitEqual,
+  txSplitMine,
+  txPayerChanged,
+  acctScopeChanged,
+  acctShowBalToggle,
+  openMembersSheet,
+  famAddMember,
+  famSaveMember,
+  famEditMember,
+  famSaveEdit,
+  famRemoveMember,
+  famDoRemove,
+  famSetMe,
+  famSelect,
+  famOpenNoAccount,
+  famAttachAccount,
+  famDoAttach,
+  famShareToggle,
+  famConfirmAccountScope,
+  accountSharePreview,
   delTx,
   syncTxAmountLabel,
   setTxMode,
