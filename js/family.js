@@ -259,6 +259,206 @@ export function sharedWithoutAccount(mk) {
   );
 }
 
+// ── کمک‌کننده‌های مشترک برای طرح‌های اقساط ─────────────────────────────────
+// طرحِ اقساط می‌تواند «مشترک» باشد: هر قسط (و پیش‌پرداخت) به‌عنوانِ خرجِ
+// مشترک ثبت می‌شود و سهمش بین اعضا با وزنشان پخش می‌شود.
+export function planSplitOf(p) {
+  // همان منطقِ splitOf — فقط از طرح می‌خواند تا منبعِ حقیقت یکی بماند
+  return splitOf(p);
+}
+
+// نامِ سهم‌کنندگانِ طرح با وزنشان (برای نمایش)
+export function planSplitNamesText(p) {
+  const sh = planSplitOf(p).filter((x) => memberName(x.id));
+  if (!sh.length) return tr('هنوز کسی انتخاب نشده');
+  return sh.map((x) => `${memberName(x.id)} (${toFa(x.w)})`).join(' · ');
+}
+
+// سهم‌های طرح (مبلغ به تومان) — مثلِ splitShares ولی برای مبلغِ دلخواه
+export function planSplitShares(p, amountToman) {
+  const sh = planSplitOf(p);
+  const tot = sh.reduce((s, x) => s + x.w, 0);
+  if (!tot) return [];
+  const amount = amountToman || 0;
+  const out = [];
+  let acc = 0;
+  sh.forEach((x, i) => {
+    let v;
+    if (i === sh.length - 1) v = Math.round((amount - acc) * 100) / 100;
+    else {
+      v = Math.round((amount * x.w) / tot * 100) / 100;
+      acc += v;
+    }
+    out.push({ id: x.id, amount: v, w: x.w });
+  });
+  return out;
+}
+
+// درصدِ هر سهم‌کننده از طرح (۰ تا ۱۰۰) — برای نمایشِ زنده
+export function planSplitPct(p, id) {
+  const sh = planSplitOf(p);
+  const tot = sh.reduce((s, x) => s + x.w, 0);
+  if (!tot) return 0;
+  const r = sh.find((x) => x.id === id);
+  if (!r) return 0;
+  return Math.round((r.w / tot) * 1000) / 10;
+}
+
+// وزن‌های پیش‌فرضِ یک طرحِ تازه
+export function defaultPlanSplit() {
+  return members().map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
+}
+
+// مدیریتِ حالتِ مشترک در فرمِ طرح
+let planShared = false;
+let planSplit = [];
+let planPayer = '';
+export function setPlanShared(on, p) {
+  planShared = !!on;
+  if (planShared) {
+    if (!planSplit.length) planSplit = p && Array.isArray(p.split) && p.split.length ? p.split.map((x) => ({ id: x.id, w: Number(x.w) || 0 })) : defaultPlanSplit();
+    if (!planPayer) planPayer = (p && p.payerId) || myMemberId() || (members()[0] || {}).id || '';
+  }
+}
+export function isPlanShared() { return planShared; }
+export function getPlanSplit() { return planSplit; }
+export function getPlanPayer() { return planPayer; }
+
+// کلیدِ «مشترک» در فرمِ طرح
+export function planSharedToggle() {
+  if (!hasFamily()) {
+    toast(tr('اول اعضای خانواده را اضافه کن'));
+    openMembersSheet();
+    return;
+  }
+  setPlanShared(!planShared);
+  paintPlanShared();
+}
+
+// به‌روزرسانیِ رابطِ حالتِ مشترکِ طرح
+export function paintPlanShared() {
+  const btn = document.getElementById('plSharedBtn');
+  if (btn) {
+    btn.classList.toggle('primary', planShared);
+    btn.classList.toggle('on', planShared);
+  }
+  const wrap = document.getElementById('plSharedWrap');
+  if (wrap) wrap.innerHTML = planSharedBlockHtml();
+}
+
+// خلاصهٔ حالتِ مشترک داخلِ فرمِ طرح
+export function planSharedBlockHtml() {
+  if (!planShared) return '';
+  const sh = planSplitOf({ shared: true, split: planSplit }).filter((x) => memberName(x.id));
+  const names = sh.map((x) => `${memberName(x.id)} ${toFa(x.w)}`).join(' · ');
+  const payer = planPayer ? memberName(planPayer) : '';
+  return `<div class="card" style="padding:12px">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+      <div style="font-weight:600">${icon('user')} ${tr('سهم‌کنندگان')}</div>
+      <button type="button" class="btn sm" onclick="plOpenSplitSheet()">${tr('تغییر')}</button>
+    </div>
+    <div class="small muted" style="margin-top:6px">${tr('سهم: {n}', { n: names || tr('هنوز کسی انتخاب نشده') })}</div>
+    <div class="small muted">${tr('پرداخت‌کننده: {n}', { n: payer || tr('—') })}</div>
+    <div class="hint" style="margin-top:8px">${tr('همهٔ قسط‌های این طرح و پیش‌پرداختش مشترک حساب می‌شوند. اصلِ وام درآمدِ توست و مشترک نمی‌شود.')}</div>
+  </div>`;
+}
+
+// شیتِ تقسیمِ سهمِ طرح
+export function plOpenSplitSheet() {
+  const ms = members();
+  if (!ms.length) {
+    toast(tr('اول اعضای خانواده را اضافه کن'));
+    return;
+  }
+  const cur = planSplit.length ? planSplit : defaultPlanSplit();
+  openSubModal(`
+    <button class="x" onclick="plCloseSplitSheet()" aria-label="${tr('بستن')}">${icon('x')}</button>
+    <h2>${tr('سهمِ خرجِ مشترک')}</h2>
+    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد.')}</div>
+    ${ms.map((m) => {
+      const r = cur.find((x) => x.id === m.id);
+      const w = r ? r.w : 0;
+      return `<div class="row" style="align-items:center;gap:8px;margin-bottom:8px">
+        <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
+        <div style="flex:1;min-width:0">${esc(m.name)}<div class="small muted" id="plPct_${m.id}">${plPlanPctText(cur, m.id)}</div></div>
+        <input class="input" style="width:88px;text-align:center" type="number" step="any" min="0" inputmode="decimal" data-plain="1" value="${w}" oninput="plSplitSet('${m.id}', this.value)">
+      </div>`;
+    }).join('')}
+    <div class="row" style="gap:6px;margin-top:4px">
+      <button type="button" class="btn sm" style="flex:1" onclick="plSplitEqual()">${tr('برابر')}</button>
+      <button type="button" class="btn sm" style="flex:1" onclick="plSplitMine()">${tr('فقط خودم')}</button>
+    </div>
+    <div class="field" style="margin-top:12px"><label>${tr('پرداخت‌کننده')}</label>
+      <select class="input" id="plPayerSel" onchange="plPayerChanged(this.value)">
+        ${ms.map((m) => `<option value="${m.id}" ${m.id === planPayer ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
+      </select>
+    </div>
+    <button class="btn primary block" onclick="plCloseSplitSheet()">${tr('ثبت')}</button>
+  `);
+  paintPlanSplitPcts();
+}
+
+export function plCloseSplitSheet() {
+  closeSubModal();
+  paintPlanShared();
+}
+
+export function plSplitSet(id, v) {
+  const w = Math.max(0, Number(v) || 0);
+  const i = planSplit.findIndex((x) => x.id === id);
+  if (i >= 0) planSplit[i].w = w;
+  else planSplit.push({ id, w });
+  paintPlanShared();
+  paintPlanSplitPcts();
+}
+
+// درصدِ هر عضو از وزن‌های فعلیِ طرح
+export function plPlanPct(list, id) {
+  const tot = (list || []).reduce((s, x) => s + (Number(x.w) || 0), 0);
+  const r = (list || []).find((x) => x.id === id);
+  const w = r ? Number(r.w) || 0 : 0;
+  if (!(tot > 0)) return 0;
+  return Math.round((w / tot) * 1000) / 10;
+}
+
+export function plPlanPctText(list, id) {
+  const tot = (list || []).reduce((s, x) => s + (Number(x.w) || 0), 0);
+  if (!(tot > 0)) return tr('بدونِ سهم');
+  const r = (list || []).find((x) => x.id === id);
+  const w = r ? Number(r.w) || 0 : 0;
+  const pct = Math.round((w / tot) * 100);
+  return tr('{p}٪ از این خرج', { p: toFa(pct) });
+}
+
+// به‌روزرسانیِ درصدهای زنده بدونِ بازسازیِ کلِ شیت (تا تایپ در فیلد قطع نشود)
+export function paintPlanSplitPcts() {
+  const ms = members();
+  for (const m of ms) {
+    const el = document.getElementById('plPct_' + m.id);
+    if (el) el.textContent = plPlanPctText(planSplit, m.id);
+  }
+}
+
+export function plSplitEqual() {
+  planSplit = members().map((m) => ({ id: m.id, w: 1 }));
+  plOpenSplitSheet();
+  paintPlanShared();
+  paintPlanSplitPcts();
+}
+
+export function plSplitMine() {
+  const me = myMemberId() || (members()[0] || {}).id || '';
+  planSplit = me ? [{ id: me, w: 1 }] : [];
+  plOpenSplitSheet();
+  paintPlanShared();
+  paintPlanSplitPcts();
+}
+
+export function plPayerChanged(v) {
+  planPayer = v || '';
+  paintPlanShared();
+}
+
 // ── مدیریتِ اعضا (شیت) ───────────────────────────────────────────────────────
 function memberRow(m) {
   const isMe = myMemberId() === m.id;

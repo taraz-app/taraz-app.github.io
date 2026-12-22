@@ -228,6 +228,8 @@ import {
   famRemoveMember, famDoRemove, famSetMe, famSelect, famOpenNoAccount,
   famAttachAccount, famDoAttach, famShareToggle, famConfirmAccountScope,
   accountSharePreview, famWeightChanged, famFormIsMeToggle, famChangeMe,
+  planSharedToggle, paintPlanShared, plOpenSplitSheet, plCloseSplitSheet,
+  plSplitSet, plSplitEqual, plSplitMine, plPayerChanged,
 } from './family.js';
 
 setRender(() => {
@@ -520,6 +522,14 @@ Object.assign(window, {
   famWeightChanged,
   famFormIsMeToggle,
   famChangeMe,
+  planSharedToggle,
+  paintPlanShared,
+  plOpenSplitSheet,
+  plCloseSplitSheet,
+  plSplitSet,
+  plSplitEqual,
+  plSplitMine,
+  plPayerChanged,
   delTx,
   syncTxAmountLabel,
   setTxMode,

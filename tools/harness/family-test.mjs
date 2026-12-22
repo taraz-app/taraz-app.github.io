@@ -469,4 +469,146 @@ check('رشته‌های تازهٔ «من» ترجمهٔ انگلیسی دار�
 const leakMe = EN_ME.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
 check('ترجمهٔ انگلیسیِ «من» فارسی ندارد', leakMe.length === 0, leakMe.join(' | '));
 
+// ══ ۲۷. اقساطِ مشترک: طرح، سهم‌بندی وزنی، تگِ تراکنش ─══════════════════
+const inst = await import('file://' + REPO + '/js/installments.js');
+const F = fam.members();
+const meId = F[0].id;
+
+// ── طرحِ تازه: به‌صورتِ مشترک ساخته می‌شود ─────────────────────────────
+const today = (await import('file://' + REPO + '/js/utils.js')).todayISO();
+inst.openPlanForm(null);
+await app.wait(40);
+check('فرمِ طرح دکمهٔ «مشترک» دارد', /plSharedBtn/.test(sheetHtml()), sheetHtml().slice(0, 300));
+check('دکمهٔ «مشترک» در ابتدا خاموش است', !/id="plSharedBtn"[^>]*class="[^"]*on/.test(sheetHtml()), sheetHtml().slice(0, 300));
+
+$('plTitle').value = 'قسط خودرو';
+$('plPer').value = '10000000';
+$('plCount').value = '3';
+$('plCat').value = 'need';
+window.eval('planSharedToggle()');
+await app.wait(40);
+check('بعد از روشن‌کردن، حالتِ مشترک فعال است', fam.isPlanShared() === true);
+check('بلوکِ سهم‌کنندگان ظاهر شد', /plSharedWrap/.test(sheetHtml()) && /سهم‌کنندگان/.test(sheetHtml()), sheetHtml().slice(0, 400));
+
+// شیتِ تقسیم باز شود و وزن‌ها را نشان دهد
+window.eval('plOpenSplitSheet()');
+await app.wait(40);
+check('شیتِ تقسیمِ طرح باز شد', /plSplitSet/.test(app.subHtml()), app.subHtml().slice(0, 300));
+check('شیتِ تقسیم درصدِ زنده نشان می‌دهد', /plPct_/.test(app.subHtml()), app.subHtml().slice(0, 300));
+check('شیتِ تقسیم پرداخت‌کننده دارد', /plPayerSel/.test(app.subHtml()));
+
+// وزن‌ها: عضوِ اول ۲ و بقیه ۱ ⇒ ۵۰٪ / ۲۵٪ / ۲۵٪ / ۲۵٪
+const W = [2, 1, 1, 1];
+F.forEach((m, i) => fam.plSplitSet(m.id, W[i] !== undefined ? W[i] : 1));
+await app.wait(20);
+const pctTxt = app.subHtml();
+const pctEls = [...app.window.document.querySelectorAll('[id^="plPct_"]')].map((e) => e.textContent);
+const mid = fam.members()[0].id;
+check('درصدِ زندهٔ سهم‌ها درست است', pctEls[0] && /۴۰٪/.test(pctEls[0]) && pctEls[1] && /۲۰٪/.test(pctEls[1]), pctEls.join(' | '));
+window.eval('plCloseSplitSheet()');
+await app.wait(30);
+
+window.eval('savePlan()');
+await app.wait(80);
+const plans = st.state.installments || [];
+check('طرح ساخته شد', plans.length === 1, String(plans.length));
+const plan = plans[0];
+check('طرح «مشترک» علامه خورد', plan.shared === true);
+check('طرح سهم‌بندیِ وزنی دارد', Array.isArray(plan.split) && plan.split.length === F.length, JSON.stringify(plan.split));
+check('سهم‌ها وزنِ اعضا را دارند', JSON.stringify(plan.split.map((x) => x.w).sort((a, b) => b - a)) === '[2,1,1,1]', JSON.stringify(plan.split));
+check('طرح پرداخت‌کننده دارد', !!plan.payerId, plan.payerId);
+
+// ── پرداختِ یک قسط: تراکنش باید مشترک تگ بخورد ─────────────────────────
+const row = plan.rows.find((r) => r.kind === 'pay');
+inst.payRow(plan.id, row.id, { accountId: 'a1', dateISO: today, time: '10:00' });
+await app.wait(60);
+const rowTx = st.state.transactions.find((t) => t.planId === plan.id && t.planRowId === row.id);
+check('تراکنشِ قسط ساخته شد', !!rowTx, 'tx not found');
+check('تراکنشِ قسط «مشترک» است', rowTx && rowTx.shared === true);
+check('تراکنشِ قسط سهم‌بندیِ طرح را دارد', rowTx && Array.isArray(rowTx.split) && rowTx.split.length === F.length, JSON.stringify(rowTx && rowTx.split));
+check('تراکنشِ قسط پرداخت‌کننده دارد', rowTx && rowTx.payerId === plan.payerId);
+check('تراکنشِ قسط نشانِ طرح دارد', rowTx && rowTx.planTag && /قسط/.test(rowTx.planTag), rowTx && rowTx.planTag);
+
+// سهم‌های تراکنشِ قسط با وزن محاسبه می‌شود
+const rowShares = fam.splitShares(rowTx);
+check('سهمِ قسط با وزن تقسیم شد', rowShares.map((x) => x.amount).join(',') === '4000000,2000000,2000000,2000000', rowShares.map((x) => x.amount).join(','));
+check('جمعِ سهم‌های قسط = مبلغِ قسط', rowShares.reduce((s, x) => s + x.amount, 0) === 10000000, String(rowShares.reduce((s, x) => s + x.amount, 0)));
+
+// ── هزینهٔ واقعیِ من: سهمِ من از قسطِ مشترک ─────────────────────────────
+const rowMonth = rowTx.month;
+const myShare = fam.shareOf(rowTx, meId);
+check('سهمِ من از قستِ مشترک حساب شد', myShare === 4000000, String(myShare));
+check('خرجِ مشترکِ ماه شاملِ قسط است', st.spentIn(rowMonth, 'shared') >= 10000000, String(st.spentIn(rowMonth, 'shared')));
+
+// ── طرحِ غیرمشترک: تراکنش نباید تگِ مشترک بگیرد ───────────────────────────
+inst.openPlanForm(null);
+await app.wait(40);
+$('plTitle').value = 'قسط شخصی';
+$('plPer').value = '5000000';
+$('plCount').value = '2';
+$('plCat').value = 'need';
+window.eval('savePlan()');
+await app.wait(80);
+const plan2 = st.state.installments[st.state.installments.length - 1];
+check('طرحِ دوم «مشترک» نیست', plan2.shared === false, JSON.stringify(plan2.shared));
+const row2 = plan2.rows.find((r) => r.kind === 'pay');
+inst.payRow(plan2.id, row2.id, { accountId: 'a1', dateISO: today, time: '11:00' });
+await app.wait(60);
+const tx2 = st.state.transactions.find((t) => t.planId === plan2.id && t.planRowId === row2.id);
+check('تراکنشِ طرحِ شخصی، مشترک نیست', tx2 && tx2.shared === false, JSON.stringify(tx2 && tx2.shared));
+check('تراکنشِ طرحِ شخصی سهم‌بندی ندارد', tx2 && (!tx2.split || tx2.split.length === 0));
+
+// ── ویرایشِ طرحِ موجود: تغییرِ حالتِ مشترک ───────────────────────────────
+inst.openPlanForm(plan2);
+await app.wait(40);
+check('فرمِ ویرایش، حالتِ مشترک را از طرح می‌خواند', fam.isPlanShared() === false);
+window.eval('planSharedToggle()');
+await app.wait(30);
+check('روشن‌کردنِ مشترک در ویرایش کار می‌کند', fam.isPlanShared() === true);
+window.eval('savePlan()');
+await app.wait(80);
+const plan2b = st.state.installments.find((p) => p.id === plan2.id);
+check('طرحِ ویرایش‌شده «مشترک» شد', plan2b.shared === true);
+// تراکنشِ قبلیِ این طرح باید تگ بخورد
+const tx2b = st.state.transactions.find((t) => t.planId === plan2.id && t.planRowId === row2.id);
+check('تراکنشِ قسط پس از مشترک‌شدنِ طرح تگ خورد', tx2b && tx2b.shared === true, JSON.stringify(tx2b && tx2b.shared));
+
+// ── خاموش‌کردنِ مشترک: تراکنش باید شخصی شود ─────────────────────────────
+inst.openPlanForm(plan2);
+await app.wait(40);
+window.eval('planSharedToggle()');
+await app.wait(30);
+check('خاموش‌کردنِ مشترک کار می‌کند', fam.isPlanShared() === false);
+window.eval('savePlan()');
+await app.wait(80);
+const tx2c = st.state.transactions.find((t) => t.planId === plan2.id && t.planRowId === row2.id);
+check('تراکنشِ قسط پس از خاموش‌کردن شخصی شد', tx2c && tx2c.shared === false, JSON.stringify(tx2c && tx2c.shared));
+
+// ── ورودِ اصلِ وام درآمد است، نه خرجِ مشترک ──────────────────────────────
+const loanPlan = { id: 'loantest', kind: 'loan', title: 'وام', accountId: 'a1', cat: 'need', sub: '', note: '', mode: 'equal', shared: true, split: [{ id: meId, w: 1 }], payerId: meId, principal: 50000000, rate: 0, startISO: today, rows: [] };
+st.state.installments.push(loanPlan);
+const disbTx = st.state.transactions.find((t) => t.planId === 'loantest');
+check('ورودِ اصلِ وام مشترک نیست (درآمد است)', !disbTx || disbTx.shared !== true, JSON.stringify(disbTx && disbTx.shared));
+check('ورودِ اصلِ وام نوعش «درآمد» است', !disbTx || disbTx.type === 'in', JSON.stringify(disbTx && disbTx.type));
+
+// ── کمک‌کننده‌های طرح ────────────────────────────────────────────────────
+check('planSplitOf وزن‌ها را می‌دهد', fam.planSplitOf(plan).length === F.length, String(fam.planSplitOf(plan).length));
+check('planSplitShares مبلغ را پخش می‌کند', fam.planSplitShares(plan, 400000).reduce((s, x) => s + x.amount, 0) === 400000);
+check('planSplitPct درصد می‌دهد', fam.planSplitPct(plan, plan.split[0].id) === 40, String(fam.planSplitPct(plan, plan.split[0].id)));
+
+// ── ترجمهٔ انگلیسیِ رشته‌های اقساط ───────────────────────────────────────
+const EN_PLAN = [
+  'این قسط‌ها مشترک است',
+  'سهمش بین اعضای خانواده پخش شود',
+  'سهمِ خانواده: {n}',
+  'همهٔ قسط‌های این طرح و پیش‌پرداختش مشترک حساب می‌شوند. اصلِ وام درآمدِ توست و مشترک نمی‌شود.',
+  'سهم‌کننده انتخاب کن',
+  'هنوز کسی انتخاب نشده',
+  'اول اعضای خانواده را اضافه کن',
+];
+const missPlan = EN_PLAN.filter((k) => !enUi[k]);
+check('رشته‌های تازهٔ اقساط ترجمهٔ انگلیسی دارند', missPlan.length === 0, missPlan.join(' | '));
+const leakPlan = EN_PLAN.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
+check('ترجمهٔ انگلیسیِ اقساط فارسی ندارد', leakPlan.length === 0, leakPlan.join(' | '));
+
 R.done(app.problems);

@@ -43,6 +43,7 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - **You are one of the members**: the app asks which member owns this device (“this is me”). Nobody is auto-selected, so adding your spouse first can’t accidentally make them you. Personal spending and the personal budget belong to that member only — for the others you see just their share of the shared spending, since the rest lives in their own private file.
 - **The shared tag is independent of the account**: a shared expense can sit on the payer’s personal account, on a truly shared account, or on **no account at all** — the latter is labelled “without an account” and can later be linked to any account. Linking only fixes the money side; the split, the payer, the pocket and the percentages stay exactly as they were.
 - **The payer is not necessarily the consumer**: who paid is recorded separately from who shares the cost.
+- **Installments can be shared too**: the installment-plan form has a “these installments are shared” switch. Turning it on tags every installment of that plan (and its down payment) exactly like any other shared expense and splits them by the same member weights — the live percentage is shown and the payer is picked separately. Each installment keeps the tag as it gets paid or unpaid. **The loan principal is income and is never shared** — only the installments and the down payment are shared spending.
 - **Accounts can be shared with the family** (any number of them at once). Showing the *balance* to the others is a separate, independent choice of the account owner. Before anything changes, a preview spells out what happens to the account, the history, the access, the balance and the reports — and no historical share is ever deleted.
 - **A shared view of the history**: filter transactions by “shared (family)” or “personal (mine)”.
 - Records from before the family feature existed stay personal and behave exactly as before.
@@ -128,7 +129,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.45.2` (root) / `2.45.2-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.46.0` (root) / `2.46.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

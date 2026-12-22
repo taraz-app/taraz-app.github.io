@@ -17,6 +17,12 @@ import { t as tr } from './i18n.js';
 import { apickHtml } from './acctpick.js';
 import { subChipsHtml, subsFor, subLabel } from './subs.js';
 import { pickSub } from './subsui.js';
+import {
+  hasFamily, setPlanShared, isPlanShared, getPlanSplit, getPlanPayer,
+  planSharedToggle, paintPlanShared, plOpenSplitSheet, plCloseSplitSheet,
+  plSplitSet, plSplitEqual, plSplitMine, plPayerChanged,
+  planSplitNamesText,
+} from './family.js';
 
 export function allPlans() {
   const plans = state.installments || [];
@@ -219,6 +225,10 @@ function syncRowTx(p, r) {
     planId: p.id,
     planRowId: r.id,
     planTag: rowTag(p, r),
+    // قسطِ مشترک: تگ و سهم‌بندی از خودِ طرح می‌آید
+    shared: p.shared ? true : false,
+    split: p.shared ? (p.split || []) : [],
+    payerId: p.shared ? (p.payerId || '') : '',
   });
 }
 function syncDisburseTx(p) {
@@ -441,6 +451,8 @@ export function openPlanForm(p, opts) {
     ? p.lines.map((l) => Object.assign({}, l))
     : (pre.lines || []).map((l) => Object.assign({ id: uid(), name: '', qty: '', unit: '', unitPrice: '', amount: 0, cat: 'need', sub: '' }, l));
   const acc = p ? p.accountId : pre.accountId || act[0].id;
+  // طرحِ اقساط می‌تواند مشترک باشد: سهمش بین اعضای خانواده پخش می‌شود
+  setPlanShared(!!(p && p.shared), p);
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${p ? tr('ویرایش مشخصات') : isPur ? tr('خریدِ قسطی') : tr('وام جدید')}</h2>
@@ -471,6 +483,9 @@ export function openPlanForm(p, opts) {
       </div>
       <div id="plSubWrap" style="margin-top:8px">${p && p.cat ? subChipsHtml(p.cat, p.sub || '', 'plPickSub') : ''}</div>
     </div>
+
+    <button type="button" class="btn block ${isPlanShared() ? 'primary on' : ''}" id="plSharedBtn" style="margin:-2px 0 12px" onclick="planSharedToggle()">${icon('user')} ${tr('این قسط‌ها مشترک است')} <span class="small muted">· ${tr('سهمش بین اعضای خانواده پخش شود')}</span></button>
+    <div id="plSharedWrap" style="margin:-6px 0 12px"></div>
 
     ${p ? '' : `
     <div class="divider"></div>
@@ -530,6 +545,7 @@ export function openPlanForm(p, opts) {
   `);
   if (isPur) { plRenderLines(); plCashSync(); }
   if (!p) plRecalc();
+  paintPlanShared();
 }
 
 // سازگاری: کلیدِ «وام/خرید قسطی» از فرم برداشته شد (خریدِ قسطی از فرمِ تراکنش می‌آید)،
@@ -678,11 +694,17 @@ export function savePlan() {
   const cat = catRaw ? catRaw.split(':')[0] : (live[0] ? live[0].cat : 'need');
   const note = (document.getElementById('plNote').value || '').trim();
   const stamp = Date.now();
+  // حالتِ مشترک: تگ + سهم‌بندی + پرداخت‌کننده
+  const planShared = isPlanShared();
+  const planSplit = planShared ? getPlanSplit().filter((x) => x.w > 0) : [];
+  const planPayer = planShared ? (getPlanPayer() || '') : '';
+  if (planShared && !planSplit.length) return toast(tr('سهم‌کننده انتخاب کن'));
 
   if (editingId) {
     const p = findPlan(editingId);
     if (!p) return;
-    Object.assign(p, { title, accountId, cat, badDebt, sub: plSub || '', note, updatedAt: stamp });
+    Object.assign(p, { title, accountId, cat, badDebt, sub: plSub || '', note, updatedAt: stamp,
+      shared: planShared ? true : false, split: planSplit, payerId: planPayer });
     if (p.kind === 'loan') {
       p.principal = v('plPrincipal');
       p.startISO = document.getElementById('plStart').value || p.startISO;
@@ -707,7 +729,8 @@ export function savePlan() {
   if (!count || count > 600) return toast(tr('مدت را به ماه وارد کن'));
   if (!per) return toast(tr('مبلغ هر قسط را بنویس'));
   const kind = F.kind;
-  const p = { id: uid(), kind, mode: F.mode, title, accountId, cat, badDebt, sub: plSub || '', note, createdISO: todayISO(), updatedAt: stamp, rows: [] };
+  const p = { id: uid(), kind, mode: F.mode, title, accountId, cat, badDebt, sub: plSub || '', note, createdISO: todayISO(), updatedAt: stamp, rows: [],
+    shared: planShared ? true : false, split: planSplit, payerId: planPayer };
   if (kind === 'loan') p.rate = v('plRate') || 0;
   else {
     const cash = live.length ? plLineSum(live) : v('plCash') || 0;
@@ -1262,7 +1285,11 @@ export function openPlanDetail(id) {
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <div id="plDetail">
-    <h2>${esc(p.title)} <span class="badge">${p.kind === 'loan' ? tr('وام') : tr('خرید قسطی')}</span>${st.cancelled ? ` <span class="badge" style="color:var(--red)">${tr('انصراف داده شد')}</span>` : ''}</h2>
+    <h2>${esc(p.title)} <span class="badge">${p.kind === 'loan' ? tr('وام') : tr('خرید قسطی')}</span>${p.shared ? ` <span class="badge" style="color:var(--blue)">${icon('user')} ${tr('مشترک')}</span>` : ''}${st.cancelled ? ` <span class="badge" style="color:var(--red)">${tr('انصراف داده شد')}</span>` : ''}</h2>
+    ${p.shared ? `<div class="hint" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;justify-content:space-between">
+      <span>${tr('سهمِ خانواده: {n}', { n: planSplitNamesText(p) })}</span>
+      <button class="btn sm" style="flex:0 0 auto" onclick="openPlanForm(findPlan('${p.id}'))">${icon('edit')} ${tr('تغییر')}</button>
+    </div>` : ''}
     ${st.cancelled ? `<div class="small" style="color:var(--red);margin-bottom:8px">${tr('از این خرید منصرف شده‌ای؛ اقساطِ باقی‌مانده لغو شدند')}${st.refunded ? (' · ' + tr('{v} برگشت داده شد', { v: fmtShort(st.refunded) })) : ''}</div>` : ''}
     <div class="grid2" style="margin-bottom:10px">
       <div class="stat"><div class="lbl">${st.cancelled ? tr('لغوشده') : tr('مانده')}</div><div class="val ${st.cancelled ? 'muted' : 'red'}">${fmtShort(st.cancelled ? st.remainAll : st.remain)}</div></div>
@@ -1315,7 +1342,7 @@ function planCard(p) {
     <div class="item" style="${st.done ? 'opacity:.62' : ''}">
       <div class="ic" style="background:${st.cancelled ? 'var(--red-soft)' : late ? 'var(--red-soft)' : st.done ? 'var(--green-soft)' : 'var(--orange-soft)'};color:${st.cancelled ? 'var(--red)' : late ? 'var(--red)' : st.done ? 'var(--green)' : 'var(--orange)'}">${icon(st.cancelled ? 'refund' : p.kind === 'loan' ? 'bank' : 'gift')}</div>
       <div class="mid" onclick="openPlanDetail('${p.id}')">
-        <div class="t1">${esc(p.title)}</div>
+        <div class="t1">${esc(p.title)}${p.shared ? ` <span class="badge" style="color:var(--blue)">${icon('user')} ${tr('مشترک')}</span>` : ''}</div>
         <div class="t2">${t2}</div>
         <div class="pbar" style="height:4px;margin:8px 0 0"><div style="width:${pct}%;background:${late ? 'var(--red)' : 'var(--accent)'}"></div></div>
       </div>
