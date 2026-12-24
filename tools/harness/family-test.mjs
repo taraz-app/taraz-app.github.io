@@ -749,6 +749,18 @@ check('با بودجه، خطِ سقف هست', pktCardCap.includes('ps-tick'), 
 check('خطِ سقف با لبهٔ درست (inset-inline-start)', pktCardCap.includes('inset-inline-start:'), pktCardCap.slice(0, 900));
 check('خطِ سقف از چپ حساب نشده', !/ps-tick[^>]*style="left:/.test(pktCardCap), pktCardCap.slice(0, 900));
 check('راهنمای نمودار، «سقفِ پاکت» را دارد', pktCardCap.includes('سقفِ پاکت'), pktCardCap.slice(0, 800));
+// خطِ سقف باید روی سهمِ واقعیِ پاکت از بودجه بنشیند: ۶۰٪ ۲۰٪ ۱۵٪ ۵٪
+const tickAt = (html) => (html.match(/ps-tick" style="inset-inline-start:([\d.]+)%"/g) || [])
+  .map((x) => parseFloat(x.match(/([\d.]+)%/)[1]));
+check('خطِ سقف‌ها روی ۶۰٪ و ۲۰٪ و ۱۵٪ و ۵٪ می‌نشینند',
+  JSON.stringify(tickAt(pktCardCap)) === JSON.stringify([60, 20, 15, 5]), JSON.stringify(tickAt(pktCardCap)));
+check('میله نسبت به کلِ بودجه است', pktCardCap.includes('میله نسبت به کلِ بودجه'), pktCardCap.slice(0, 400));
+check('کلِ بودجهٔ من = ۲۵m (۲۰m شخصی + ۵m سهمِ خانواده)',
+  fam.memberBudgetTotal(M0, me2.id) === 25000000, String(fam.memberBudgetTotal(M0, me2.id)));
+check('سقفِ ضروریات = ۶۰٪ از کلِ بودجه = ۱۵m',
+  fam.memberCeiling(M0, me2.id, 'need') === 15000000, String(fam.memberCeiling(M0, me2.id, 'need')));
+check('میلهٔ ضروریات پر شده تا ۴۰٪ (۱۰m از ۲۵m)',
+  /ps s-self" style="width:20\.00%"/.test(pktCardCap), pktCardCap.slice(0, 1400));
 st.state.budgets[M0] = { amount: 0, family: 0, updatedAt: 1 };
 st.save();
 
@@ -771,6 +783,7 @@ check('و از پاکتِ او هم کم شد', pkHer2.total.charge === 16000000
 // ── ۲۹. ترجمهٔ انگلیسیِ رشته‌های تازه ────────────────────────────────────
 const EN_POCKET = [
   'از جیبِ خودم', 'از جیبِ دیگران', 'برای دیگران', 'پاکت‌های من', 'پاکت‌های {n}',
+  'میله نسبت به کلِ بودجهٔ {n} است',
   'مصرفِ من', 'از جیبِ خودش', 'برای دیگران از جیبِ من', 'برای دیگران از جیبِ او',
   'کالا', 'فایده', 'افزوده', 'سقفِ پاکت', 'خودم',
   'خرجِ هر عضو', 'مصرف', 'این حساب مالِ کیست؟',

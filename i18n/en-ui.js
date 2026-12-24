@@ -1227,6 +1227,7 @@ export default {
   'از جیبِ دیگران': 'From others’ pockets',
   'برای دیگران': 'For others',
   'سقفِ پاکت': 'Packet ceiling',
+  'میله نسبت به کلِ بودجهٔ {n} است': 'The bar is relative to your whole budget of {n}',
   'کالا': 'Goods',
   'فایده': 'Benefit',
   'افزوده': 'Added',

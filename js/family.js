@@ -228,19 +228,25 @@ export function memberPocket(mk, memberId) {
   return { packets: pk, total, memberId, isMe: !!memberId && memberId === myMemberId() };
 }
 
+// کلِ بودجهٔ یک عضو: بودجهٔ شخصیِ خودش + سهمِ وزنی‌اش از بودجهٔ خانواده
+// (سقفِ هر پاکت = سهمِ همان پاکت از این عدد، پس خطِ سقف روی نمودار دقیقاً
+//  روی همان درصد (۶۰٪، ۲۰٪، ۱۵٪، ۵٪) می‌افتد)
+export function memberBudgetTotal(mk, memberId) {
+  const personal = memberId && memberId === myMemberId() ? budgetOf(mk) : 0;
+  const pool = Math.round(familyBudgetOf(mk) * weightShare(memberId));
+  return personal + pool;
+}
+
 // سقفِ پاکتِ یک عضو: بودجهٔ شخصیِ خودش + سهمِ وزنی‌اش از بودجهٔ خانواده
 export function memberCeiling(mk, memberId, catId) {
   const target = targetOf(catId, mk);
   if (!target) return 0;
-  const personal = memberId && memberId === myMemberId() ? budgetOf(mk) : 0;
-  const pool = Math.round(familyBudgetOf(mk) * weightShare(memberId));
-  let sharedCeil = Math.round((pool * target) / 100);
+  let sharedCeil = Math.round((memberBudgetTotal(mk, memberId) * target) / 100);
   if (catId === 'fun') {
     const cap = profileFor(mk).funCap || 0;
     if (cap > 0 && sharedCeil > cap) sharedCeil = cap;
   }
-  const personalCeil = Math.round((personal * target) / 100);
-  return personalCeil + sharedCeil;
+  return sharedCeil;
 }
 
 // ماتریسِ جریانِ پول: از کدام جیب → برای چه کسی
@@ -778,7 +784,10 @@ export function memberPocketCardHtml(mk, memberId, opts) {
     .filter((r) => r.p.consumed > 0 || r.p.paidForOthers > 0 || r.p.ceiling > 0 || r.c.target > 0);
   if (!rows.length) return '';
   const maxV = Math.max(1, ...rows.map((r) => Math.max(r.p.charge, r.p.ceiling)));
-  const scale = maxV * 1.06;
+  // مقیاسِ میله = کلِ بودجهٔ این عضو ⇒ خطِ سقفِ هر پاکت دقیقاً روی سهمِ خودش
+  // از بودجه می‌افتد (ضروریات ۶۰٪، آزادیِ مالی ۲۰٪، تفریح ۱۵٪، نیکوکاری ۵٪)
+  const budgetTotal = memberBudgetTotal(mk, memberId);
+  const scale = budgetTotal > 0 ? budgetTotal : maxV * 1.06;
   const body = rows
     .map(({ c, p }) => {
       const over = c.target > 0 && p.ceiling > 0 && p.charge > p.ceiling;
@@ -808,6 +817,7 @@ export function memberPocketCardHtml(mk, memberId, opts) {
       <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}</h3>
       <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
     </div>
+    ${budgetTotal > 0 ? `<div class="small muted" style="margin-bottom:6px">${tr('میله نسبت به کلِ بودجهٔ {n} است', { n: fmtShort(budgetTotal) })}</div>` : ''}
     <div class="pklegend" style="--mc:${colorOf(memberId)}">
       <span><i class="sw s-self"></i>${tr('از جیبِ خودم')}</span>
       <span><i class="sw s-oth"></i>${tr('از جیبِ دیگران')}</span>
