@@ -107,7 +107,10 @@ st.save();
 const rc = fam.realCost(M0, dad.id);
 check('خرجِ شخصی در «هزینهٔ واقعی» هست', rc.personal === 200000, String(rc.personal));
 check('سهمِ مشترک در «هزینهٔ واقعی» هست', rc.sharedShare === 225000, String(rc.sharedShare));
-check('هزینهٔ واقعی = شخصی + سهمِ مشترک', rc.total === 425000, String(rc.total));
+check('مصرفِ من = شخصی + سهمِ مشترک', rc.consumed === 425000, String(rc.consumed));
+check('از جیبِ من رفت = مصرفِ خودم + سهمِ دیگران که من دادم', rc.total === 600000, String(rc.total));
+check('سهمِ دیگران که از جیبِ من پرداخت شد', rc.paidForOthers === 200000, String(rc.paidForOthers));
+check('مصرفِ من که دیگران پرداخت کردند', rc.fromOthers === 25000, String(rc.fromOthers));
 check('گزارشِ هزینهٔ واقعی برای «من» است', rc.isMe === true);
 check('سقفِ من = بودجهٔ شخصی + سهمِ وزنیِ بودجهٔ خانواده', rc.cap === 1000000 + 200000, String(rc.cap));
 check('سهمِ وزنیِ بودجهٔ خانواده بر اساسِ وزن است', rc.budgetShare === 200000, String(rc.budgetShare));
@@ -247,12 +250,14 @@ const rend = await import('file://' + REPO + '/js/render.js');
 rend.renderReport();
 await app.wait(40);
 const rep = ($('reportContent') || {}).innerHTML || '';
-check('کارتِ خانواده در گزارش هست', rep.includes('هزینهٔ واقعیِ ماه'), rep.slice(0, 200));
-check('کارتِ خانواده، سهمِ مشترک را نشان می‌دهد', rep.includes('سهمِ من از مشترک'));
+check('کارتِ خانواده در گزارش هست', rep.includes('از جیبِ من رفت'), rep.slice(0, 200));
+check('کارتِ خانواده، مصرفِ من را نشان می‌دهد', rep.includes('مصرفِ من'));
 // وقتی «من» بابلت است، انتخابِ پیش‌فرضِ گزارش همان است
 fam.famSelect(dad.id);
 check('کارتِ خانواده، بودجهٔ خانواده را نشان می‌دهد', rep.includes('بودجهٔ خانواده'));
-check('پاکت‌های خانواده جدا از پاکت‌های شخصی هست', rep.includes('پاکت‌های خانواده'), rep.slice(0, 300));
+check('پاکت‌های خانواده حذف شده‌اند', !rep.includes('پاکت‌های خانواده'), rep.slice(0, 300));
+check('پاکت‌های شخصیِ من هست', rep.includes('پاکت‌های من'), rep.slice(0, 300));
+check('نمودارِ سه‌تکهٔ پاکت‌ها هست', rep.includes('pstack'), rep.slice(0, 300));
 check('گزارش، درآمد را جدا نشان می‌دهد', rep.includes('درآمد'));
 
 // ── ۱۳. برچسبِ «مشترک» و «بدون حساب» در ردیفِ تراکنش ────────────────────
@@ -399,22 +404,30 @@ const rcMe = fam.realCost(MK, fam.myMemberId());
 const rcOther = fam.realCost(MK, nm.id);
 check('برای «من»، خرج شخصی دیده می‌شود', rcMe.isMe === true && rcMe.personal === 200000, rcMe.personal + '/' + rcMe.isMe);
 check('سهمِ مشترکِ «من» درست است', rcMe.sharedShare === 150000, String(rcMe.sharedShare));
-check('هزینهٔ واقعیِ «من» = شخصی + مشترک', rcMe.total === 350000, String(rcMe.total));
+check('مصرفِ «من» = شخصی + مشترک', rcMe.consumed === 350000, String(rcMe.consumed));
+check('از جیبِ «من» رفت = سهمِ خودم + سهمِ دیگران که من دادم', rcMe.total === 500000, String(rcMe.total));
+check('سهمِ دیگران که از جیبِ «من» پرداخت شد', rcMe.paidForOthers === 150000, String(rcMe.paidForOthers));
+check('مصرفِ «من» که دیگران پرداخت کردند', rcMe.fromOthers === 0, String(rcMe.fromOthers));
 check('«من» همان ندا است', fam.myMemberId() === nd.id);
 check('برای عضوِ دیگر، خرج شخصی صفر است', rcOther.isMe === false && rcOther.personal === 0, rcOther.personal + '/' + rcOther.isMe);
 check('برای عضوِ دیگر، فقط سهمِ مشترک حساب می‌شود', rcOther.sharedShare === 150000, String(rcOther.sharedShare));
-check('هزینهٔ واقعیِ عضوِ دیگر فقط مشترک است', rcOther.total === 150000, String(rcOther.total));
-check('سقفِ عضوِ دیگر فقط سهمِ بودجهٔ خانواده است', rcOther.budgetPersonal === 0 && rcOther.cap === rcOther.budgetShare, rcOther.cap + '/' + rcOther.budgetShare);
+check('مصرفِ عضوِ دیگر فقط سهمِ مشترک است', rcOther.consumed === 150000, String(rcOther.consumed));
+check('سهمِ عضوِ دیگر از جیبِ «من» پرداخت شده', rcOther.fromOthers === 150000, String(rcOther.fromOthers));
+check('از جیبِ عضوِ دیگر چیزی بیرون نرفت', rcOther.total === 0, String(rcOther.total));
+check('سقفِ عضوِ دیگر فقط سهمِ بودجهٔ خانواده است',
+  rcOther.budgetPersonal === 0 && rcOther.cap === rcOther.budgetShare,
+  rcOther.cap + '/' + rcOther.budgetShare);
 
 // ── ۲۲. کارتِ گزارش: برچسب‌ها برای «من» و دیگری فرق دارد ───────────────
 fam.famSelect(nd.id);   // ندا = «من»ِ این دستگاه
 let card = fam.familyCardHtml(MK);
-check('کارت برای «من» می‌گوید «خرجِ شخصیِ من»', card.includes('خرجِ شخصیِ من'), card.slice(0, 300));
-check('کارت برای «من» می‌گوید «سهمِ من از مشترک»', card.includes('سهمِ من از مشترک'));
+check('کارت برای «من» می‌گوید «مصرفِ من»', card.includes('مصرفِ من'), card.slice(0, 300));
+check('کارت برای «من» می‌گوید «از جیبِ من رفت»', card.includes('از جیبِ من رفت'), card.slice(0, 300));
+check('کارت برای «من» می‌گوید «برای دیگران از جیبِ من»', card.includes('برای دیگران از جیبِ من'));
 fam.famSelect(nm.id);
 card = fam.familyCardHtml(MK);
 check('کارت برای دیگری، خرج شخصی نشان نمی‌دهد', !card.includes('خرجِ شخصیِ من'), card.slice(0, 400));
-check('کارت برای دیگری، سهمِ او از مشترک را نشان می‌دهد', card.includes('از مشترک'));
+check('کارت برای دیگری، «از جیبِ دیگران» را نشان می‌دهد', card.includes('از جیبِ دیگران'), card.slice(0, 400));
 check('کارت برای دیگری، توضیحِ دفترِ خصوصی می‌دهد', /دفترِ خصوصیِ خودش/.test(card), card.slice(0, 500));
 
 // ── ۲۳. هشدارِ «هنوز نگفتی کدام‌یک خودتی» ────────────────────────────────
@@ -610,5 +623,188 @@ const missPlan = EN_PLAN.filter((k) => !enUi[k]);
 check('رشته‌های تازهٔ اقساط ترجمهٔ انگلیسی دارند', missPlan.length === 0, missPlan.join(' | '));
 const leakPlan = EN_PLAN.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
 check('ترجمهٔ انگلیسیِ اقساط فارسی ندارد', leakPlan.length === 0, leakPlan.join(' | '));
+
+
+// ── ۲۷. مدلِ پاکت‌ها: مصرفِ من · از جیبِ خودم · از جیبِ دیگران · برای دیگران ──
+// سناریوی کامل: من (وزن ۱) و همسرم (وزن ۱)، چهار سند در چهار پاکت.
+for (const m of fam.members().slice()) fam.removeMember(m.id);
+st.state.transactions = [];
+st.state.accounts = [];
+st.state.budgets[M0] = { amount: 0, family: 0, updatedAt: 1 };
+const me2 = fam.addMember('من', 1, true);
+const her2 = fam.addMember('همسرم', 1);
+const accMe = { id: 'acc-me', name: 'کارتِ من', bank: 'بانک ملت', type: 'کارت بانکی', currency: 'تومان', initial: 0, scope: 'private', showBalance: false, ownerId: me2.id, updatedAt: 1 };
+const accHer = { id: 'acc-her', name: 'کارتِ همسرم', bank: 'بانک ملت', type: 'کارت بانکی', currency: 'تومان', initial: 0, scope: 'private', showBalance: false, ownerId: her2.id, updatedAt: 1 };
+st.state.accounts.push(accMe, accHer);
+// ۱) خریدِ خانه ۱۰م — ضروری — از جیبِ من، مشترک ۱:۱
+// ۲) بلیت سینما ۶م — تفریح — از جیبِ همسرم، مشترک ۱:۱
+// ۳) کمک به نیازمند ۲م — نیکوکاری — از جیبِ من، برای خودم
+// ۴) پس‌انداز ۴م — سرمایه‌گذاری — از جیبِ من، برای خودم
+st.state.transactions.push(
+  { id: 'h1', type: 'out', cat: 'need', amount: 10000000, accountId: 'acc-me', note: 'خریدِ خانه',
+    dateISO: isoOf(M0, 3), month: M0, updatedAt: 40, shared: true,
+    split: [{ id: me2.id, w: 1 }, { id: her2.id, w: 1 }], payerId: me2.id },
+  { id: 'h2', type: 'out', cat: 'fun', amount: 6000000, accountId: 'acc-her', note: 'بلیت سینما',
+    dateISO: isoOf(M0, 4), month: M0, updatedAt: 41, shared: true,
+    split: [{ id: me2.id, w: 1 }, { id: her2.id, w: 1 }], payerId: her2.id },
+  { id: 'p2', type: 'out', cat: 'charity', amount: 2000000, accountId: 'acc-me', note: 'کمک به نیازمند',
+    dateISO: isoOf(M0, 5), month: M0, updatedAt: 42, payerId: me2.id, forId: me2.id },
+  { id: 'p3', type: 'out', cat: 'invest', amount: 4000000, accountId: 'acc-me', note: 'پس‌انداز',
+    dateISO: isoOf(M0, 6), month: M0, updatedAt: 43, payerId: me2.id, forId: me2.id }
+);
+st.save();
+
+const pkMe = fam.memberPocket(M0, me2.id);
+const pkHer = fam.memberPocket(M0, her2.id);
+const P = (pk, cat) => pk.packets[cat];
+
+check('پاکتِ ضروریِ من: مصرفِ ۵م', P(pkMe, 'need').consumed === 5000000, String(P(pkMe, 'need').consumed));
+check('پاکتِ ضروریِ من: ۵م از جیبِ خودم', P(pkMe, 'need').fromSelf === 5000000, String(P(pkMe, 'need').fromSelf));
+check('پاکتِ ضروریِ من: سهمِ همسرم از جیبِ من', P(pkMe, 'need').paidForOthers === 5000000, String(P(pkMe, 'need').paidForOthers));
+check('پاکتِ تفریحِ من: ۳m مصرف، ولی از جیبِ همسرم', P(pkMe, 'fun').consumed === 3000000 && P(pkMe, 'fun').fromOthers === 3000000,
+  P(pkMe, 'fun').consumed + '/' + P(pkMe, 'fun').fromOthers);
+check('پاکتِ تفریحِ من: چیزی از جیبِ خودم نرفت', P(pkMe, 'fun').fromSelf === 0, String(P(pkMe, 'fun').fromSelf));
+check('پاکتِ نیکوکاریِ من: ۲m از جیبِ خودم', P(pkMe, 'charity').consumed === 2000000 && P(pkMe, 'charity').fromSelf === 2000000);
+check('پاکتِ سرمایه‌گذاریِ من: ۴m از جیبِ خودم', P(pkMe, 'invest').consumed === 4000000 && P(pkMe, 'invest').fromSelf === 4000000);
+check('مصرفِ کلِ من = ۱۴m', pkMe.total.consumed === 14000000, String(pkMe.total.consumed));
+check('از جیبِ خودم = ۱۱m', pkMe.total.fromSelf === 11000000, String(pkMe.total.fromSelf));
+check('از جیبِ دیگران = ۳m', pkMe.total.fromOthers === 3000000, String(pkMe.total.fromOthers));
+check('برای دیگران از جیبِ من = ۵m', pkMe.total.paidForOthers === 5000000, String(pkMe.total.paidForOthers));
+check('از جیبِ من رفت = ۱۶m', pkMe.total.fromPocket === 16000000, String(pkMe.total.fromPocket));
+
+check('مصرفِ کلِ همسرم = ۸m', pkHer.total.consumed === 8000000, String(pkHer.total.consumed));
+check('همسرم: ۳m از جیبِ خودش', pkHer.total.fromSelf === 3000000, String(pkHer.total.fromSelf));
+check('همسرم: ۵m از جیبِ من', pkHer.total.fromOthers === 5000000, String(pkHer.total.fromOthers));
+check('همسرم: ۳m برای من از جیبِ خودش', pkHer.total.paidForOthers === 3000000, String(pkHer.total.paidForOthers));
+check('همسرم: خرجِ شخصی ندارد', pkHer.total.personal === 0, String(pkHer.total.personal));
+
+// هویت‌ها
+check('هویتِ ۱: مصرفِ من = از جیبِ خودم + از جیبِ دیگران',
+  pkMe.total.consumed === pkMe.total.fromSelf + pkMe.total.fromOthers);
+check('هویتِ ۲: از جیبِ من رفت = از جیبِ خودم + برای دیگران',
+  pkMe.total.fromPocket === pkMe.total.fromSelf + pkMe.total.paidForOthers);
+
+// دفترِ خانواده: هر سند یک‌بار با مبلغِ کامل ⇒ ۱۰+۶+۲+۴ = ۲۲m
+const fv = fam.familyValue(M0);
+check('کالا (دفترِ خانواده) = ۲۲m', fv.goods === 22000000, String(fv.goods));
+check('ارزشِ افزوده = ۸m (۳m سهمِ من از جیبِ او + ۵m سهمِ او از جیبِ من)', fv.added === 8000000, String(fv.added));
+check('فایده = ۳۰m', fv.value === 30000000, String(fv.value));
+
+// ماتریسِ جریان
+const fl = fam.familyFlow(M0);
+check('جریان: از جیبِ من، برای من = ۱۱m', (fl.cells[me2.id] || {})[me2.id] === 11000000, String((fl.cells[me2.id] || {})[me2.id]));
+check('جریان: از جیبِ من، برای همسرم = ۵m', (fl.cells[me2.id] || {})[her2.id] === 5000000, String((fl.cells[me2.id] || {})[her2.id]));
+check('جریان: از جیبِ همسرم، برای من = ۳m', (fl.cells[her2.id] || {})[me2.id] === 3000000, String((fl.cells[her2.id] || {})[me2.id]));
+check('جریان: از جیبِ همسرم، برای خودش = ۳m', (fl.cells[her2.id] || {})[her2.id] === 3000000, String((fl.cells[her2.id] || {})[her2.id]));
+check('جمعِ جریان = کالا', fl.total === fv.goods, fl.total + '/' + fv.goods);
+
+// دامنه‌های هزینه در state
+check('catSpent پیش‌فرض = مصرفِ من (۵m در ضروری)', st.catSpent(M0, 'need') === 5000000, String(st.catSpent(M0, 'need')));
+check('catSpent(shared) = کلِ خرجِ مشترک (۱۰m)', st.catSpent(M0, 'need', 'shared') === 10000000, String(st.catSpent(M0, 'need', 'shared')));
+check('spentIn پیش‌فرض = مصرفِ من (۱۴m)', st.spentIn(M0) === 14000000, String(st.spentIn(M0)));
+check('spentIn(personal) = خرجِ شخصیِ من (۶m)', st.spentIn(M0, 'personal') === 6000000, String(st.spentIn(M0, 'personal')));
+check('پرداخت‌کنندهٔ سندِ اول منم', st.payerOf(st.state.transactions.find((t) => t.id === 'h1')) === me2.id);
+check('پرداخت‌کنندهٔ سندِ دوم همسرم است', st.payerOf(st.state.transactions.find((t) => t.id === 'h2')) === her2.id);
+check('مصرف‌کننده‌های سندِ اول: من ۵m و همسرم ۵m',
+  st.consumersOf(st.state.transactions.find((t) => t.id === 'h1')).map((c) => c.amount).join(',') === '5000000,5000000');
+
+// دفترِ پاکت: برای همسرم یک سندِ واقعی با برچسبِ پرداخت‌کننده
+const itemsFun = st.pocketItems(M0, 'fun');
+check('دفترِ پاکتِ تفریح: یک ردیف (سهمِ من)', itemsFun.length === 1, String(itemsFun.length));
+check('دفترِ پاکت: مبلغ برابرِ سهمِ من است', itemsFun[0].amount === 3000000, String(itemsFun[0].amount));
+check('دفترِ پاکت: پرداخت‌کننده دیگری است', itemsFun[0].paidByOther === true && itemsFun[0].payerId === her2.id);
+
+// نمودارِ پاکت‌ها
+const pktCard = fam.memberPocketCardHtml(M0, me2.id);
+check('کارتِ پاکت‌های من هست', pktCard.includes('پاکت‌های من'), pktCard.slice(0, 200));
+check('کارت، سه تکهٔ نمودار را دارد', pktCard.includes('s-self') && pktCard.includes('s-oth') && pktCard.includes('s-for'), pktCard.slice(0, 300));
+check('کارت، «از جیبِ دیگران» را نشان می‌دهد', pktCard.includes('از جیبِ دیگران'));
+const cardHer = fam.memberPocketCardHtml(M0, her2.id);
+check('کارتِ همسرم عنوانِ خودش را دارد', cardHer.includes('پاکت‌های همسرم'), cardHer.slice(0, 200));
+check('ماتریسِ جریان ساخته می‌شود', fam.familyFlowHtml(M0).includes('پولِ خانواده کجا رفت'));
+check('جدولِ اعضا ساخته می‌شود', fam.familyMembersTableHtml(M0).includes('خرجِ هر عضو'));
+
+// ── ۲۸. «پرداخت کردم برای او»: پول از جیبِ من، خرجِ همسرم ────────────────
+st.state.transactions.push({
+  id: 'p4', type: 'out', cat: 'need', amount: 5000000, accountId: 'acc-me', note: 'هدیه برای همسرم',
+  dateISO: isoOf(M0, 7), month: M0, updatedAt: 44, payerId: me2.id, forId: her2.id,
+});
+st.save();
+const pkMe2 = fam.memberPocket(M0, me2.id);
+const pkHer2 = fam.memberPocket(M0, her2.id);
+check('پولِ من خرجِ او شد ⇒ مصرفِ من زیاد نشد', pkMe2.total.consumed === 14000000, String(pkMe2.total.consumed));
+check('ولی «برای دیگران از جیبِ من» زیاد شد', pkMe2.total.paidForOthers === 10000000, String(pkMe2.total.paidForOthers));
+check('و در پاکتِ او نشست', pkHer2.packets.need.consumed === 10000000, String(pkHer2.packets.need.consumed));
+check('و از جیبِ دیگران حساب شد', pkHer2.packets.need.fromOthers === 10000000, String(pkHer2.packets.need.fromOthers));
+check('از جیبِ من رفت = ۲۱m', pkMe2.total.fromPocket === 21000000, String(pkMe2.total.fromPocket));
+
+// ── ۲۹. ترجمهٔ انگلیسیِ رشته‌های تازه ────────────────────────────────────
+const EN_POCKET = [
+  'از جیبِ خودم', 'از جیبِ دیگران', 'برای دیگران', 'پاکت‌های من', 'پاکت‌های {n}',
+  'مصرفِ من', 'از جیبِ خودش', 'برای دیگران از جیبِ من', 'برای دیگران از جیبِ او',
+  'از جیبِ من رفت', 'از جیبِ او رفت', 'کالا (هر سند یک‌بار)', 'فایده (با سهمِ دیگران)',
+  'ارزشِ افزوده', 'پولِ خانواده کجا رفت', 'خرجِ هر عضو', 'مصرف', 'این حساب مالِ کیست؟',
+  'این خرج برای خانواده', 'پرداخت‌کننده', 'این خرج برای چه کسی بود؟', 'نامشخص',
+  'هزینهٔ پنهان: {v} — پولی که از جیبِ تو رفت ولی مصرفش مالِ دیگران بود',
+  'پرداخت کرد برای دیگران: {v}', 'از سقف رد شد', 'مانده',
+];
+const missPocket = EN_POCKET.filter((k) => !enUi[k]);
+check('رشته‌های تازهٔ پاکت ترجمهٔ انگلیسی دارند', missPocket.length === 0, missPocket.join(' | '));
+const leakPocket = EN_POCKET.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
+check('ترجمهٔ انگلیسیِ پاکت فارسی ندارد', leakPocket.length === 0, leakPocket.join(' | '));
+
+
+// ── ۳۰. فرمِ تراکنش: «پرداخت‌کننده» و «این خرج برای چه کسی بود؟» ─────────
+forms.openTxForm(null, { full: true });
+await app.wait(60);
+check('انتخابگرِ پرداخت‌کننده در فرم هست', !!$('txPayerPick'), sheetHtml().slice(0, 200));
+check('انتخابگرِ «برای چه کسی» در فرم هست', !!$('txForSel'), sheetHtml().slice(0, 200));
+// حسابِ خودم را انتخاب کن ⇒ پرداخت‌کننده خودکار مالکِ حساب می‌شود
+$('txAccount').value = 'acc-me';
+$('txAccount').dispatchEvent(new window.Event('change', { bubbles: true }));
+await app.wait(30);
+check('پرداخت‌کننده، پیش‌فرض مالکِ حساب است', $('txPayerPick').value === me2.id, ($('txPayerPick') || {}).value);
+// مصرف‌کننده = همسرم
+$('txForSel').value = her2.id;
+$('txForSel').dispatchEvent(new window.Event('change', { bubbles: true }));
+await app.wait(20);
+$('txAmount').value = '5000000';
+$('txNote').value = 'خرید برای همسرم';
+const catBtnGift = window.document.querySelector('#txCats .chip');
+if (catBtnGift) catBtnGift.click();
+await app.wait(20);
+window.eval('saveTx()');
+await app.wait(80);
+const tGift = st.state.transactions.find((t) => t.note === 'خرید برای همسرم');
+check('سند ذخیره شد', !!tGift, String(!!tGift));
+check('پرداخت‌کننده از روی حساب معلوم است', tGift && st.payerOf(tGift) === me2.id, tGift && st.payerOf(tGift));
+check('مصرف‌کننده ذخیره شد', tGift && tGift.forId === her2.id, tGift && tGift.forId);
+check('پولِ من، خرجِ او ⇒ در پاکتِ او می‌نشیند',
+  tGift && fam.memberPocket(M0, her2.id).total.consumed === 18000000,
+  String(fam.memberPocket(M0, her2.id).total.consumed));
+
+// حالتِ مشترک: بلوکِ خانواده پرداخت‌کننده را نشان می‌دهد
+forms.openTxForm(null, { full: true });
+await app.wait(50);
+window.eval('txSharedToggle()');
+await app.wait(30);
+check('در حالتِ مشترک هم پرداخت‌کننده هست', !!$('txPayerPick'), sheetHtml().slice(0, 200));
+check('در حالتِ مشترک «برای چه کسی» نیست (سهم‌بندی خودش)', !$('txForSel'));
+window.eval('cancelTxForm()');
+await app.wait(30);
+
+// ── ۳۱. فرمِ حساب: این حساب مالِ کیست؟ ─────────────────────────────────
+forms.openAccountForm(st.accountById('acc-me'));
+await app.wait(50);
+check('انتخابگرِ مالکِ حساب هست', !!$('aOwner'), sheetHtml().slice(0, 200));
+$('aOwner').value = her2.id;
+$('aOwner').dispatchEvent(new window.Event('change', { bubbles: true }));
+await app.wait(20);
+check('راهنمای مالکِ حساب به‌روز شد', /پاکتِ/.test(($('aOwnerHint') || {}).textContent || ''), ($('aOwnerHint') || {}).textContent);
+window.eval('saveAccount()');
+await app.wait(80);
+check('مالکِ حساب ذخیره شد', st.accountById('acc-me').ownerId === her2.id, st.accountById('acc-me').ownerId);
+check('و خرجِ آن حساب، خرجِ او حساب می‌شود',
+  st.catSpent(M0, 'need', 'shared') === 10000000, String(st.catSpent(M0, 'need', 'shared')));
 
 R.done(app.problems);

@@ -39,6 +39,7 @@ import { t as tr } from './i18n.js';
 import { titleChipsHtml, subChipsHtml, lookupTitle, learnTitle, subsFor, subLabel, subTotals } from './subs.js';
 import { pickSub } from './subsui.js';
 import { members, hasFamily, memberById, myMemberId, memberName, colorOf, splitOf, splitShares, shareOf, isShared } from './family.js';
+import { accountOwnerId, payerOf } from './state.js';
 
 const LAST_ACCT_KEY = 'capital_last_account';
 const LAST_TRANSFER_KEY = 'capital_last_transfer';
@@ -131,6 +132,7 @@ let txSubSuggested = false;
 let txShared = false;
 let txSplit = [];
 let txPayer = '';
+let txFor = '';
 // برچسب‌های تفریح: 'social' (با دیگران) · 'play' (بازی: خودت بازیگر بودی)
 let txTags = [];
 export const FUN_TAGS = [
@@ -288,6 +290,7 @@ export function openTxForm(tx, opts) {
   txShared = !!(tx && tx.shared);
   txSplit = tx && Array.isArray(tx.split) ? tx.split.map((x) => ({ id: x.id, w: Number(x.w) || 0 })) : [];
   txPayer = (tx && tx.payerId) || '';
+  txFor = (tx && tx.forId) || '';
 
   const selectedAccountId = tx ? tx.accountId : pre.accountId || lastAccountId();
   const selectedAccount = accountById(selectedAccountId);
@@ -346,7 +349,7 @@ export function openTxForm(tx, opts) {
       <div id="txAccountWrap">${txAccountPickerHtml(selectedAccountId)}</div>
     </div>
     <button type="button" class="btn block ${txShared ? 'primary on' : ''}" id="txSharedBtn" style="margin:-2px 0 12px;${type === 'in' ? 'display:none' : ''}" onclick="txSharedToggle()">${icon('user')} ${tr('این خرج مشترک است')} <span class="small muted">· ${tr('سهمش بین اعضای خانواده پخش شود')}</span></button>
-    <div id="txSharedWrap" style="margin:-6px 0 12px">${txSharedBlockHtml()}</div>
+    <div id="txFamWrap" style="margin:-6px 0 12px">${txFamilyBlockHtml()}</div>
     <button type="button" class="btn block" id="txInstallBtn" style="margin:-2px 0 12px;${type === 'in' || isEdit ? 'display:none' : ''}" onclick="txToInstallmentPlan()">${icon('calendar')} ${tr('قسطی است')} <span class="small muted">· ${tr('این خرید را با اقساط ثبت کن')}</span></button>
     <div class="row" style="flex-wrap:nowrap">
       <div class="field col" style="min-width:0"><label>${tr('تاریخ')}</label>
@@ -411,20 +414,47 @@ function txAccountPickerHtml(selected) {
   });
 }
 
+// بلوکِ خانواده در فرمِ تراکنش: پرداخت‌کننده (از کدام جیب) و مصرف‌کننده (برای چه کسی)
+function txMemberOptions(sel) {
+  return members()
+    .map((m) => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${esc(m.name)}${m.id === myMemberId() ? ' · ' + tr('من') : ''}</option>`)
+    .join('');
+}
+
 // خلاصهٔ حالتِ مشترک داخلِ فرم
 function txSharedBlockHtml() {
   if (!txShared) return '';
   const sh = splitOf({ shared: true, split: txSplit });
   const names = sh.map((x) => `${memberName(x.id)} ${toFa(x.w)}`).join(' · ');
-  const payer = txPayer ? memberName(txPayer) : '';
   const acc = accountById((document.getElementById('txAccount') || {}).value);
+  return `<div class="row" style="justify-content:space-between;align-items:center;gap:8px">
+    <div style="font-weight:600">${icon('user')} ${tr('سهم‌کنندگان')}</div>
+    <button type="button" class="btn sm" onclick="txOpenSplitSheet()">${tr('تغییر')}</button>
+  </div>
+  <div class="small muted" style="margin-top:6px">${tr('سهم: {n}', { n: names || tr('هنوز کسی انتخاب نشده') })}</div>
+  <div class="small muted">${tr('از حساب: {a}', { a: acc ? esc(acc.name) : tr('بدون حساب') })}</div>`;
+}
+
+// بلوکِ کاملِ «این خرج برای خانواده»: از کدام جیب، و برای چه کسی
+function txFamilyBlockHtml() {
+  if (!hasFamily()) return '';
+  const acc = accountById((document.getElementById('txAccount') || {}).value);
+  const payer = txPayer || '';
+  const forWho = txFor || payer;
+  const shared = txSharedBlockHtml();
   return `<div class="card" style="padding:12px">
-    <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
-      <div style="font-weight:600">${icon('user')} ${tr('سهم‌کنندگان')}</div>
-      <button type="button" class="btn sm" onclick="txOpenSplitSheet()">${tr('تغییر')}</button>
+    <div style="font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px">${icon('user')} ${tr('این خرج برای خانواده')}</div>
+    ${txShared ? `<div style="margin-bottom:10px">${shared}</div>` : ''}
+    <div class="field"><label>${tr('پرداخت‌کننده')} ${infoTip(tr('پول از کدام جیب بیرون می‌رود. اگر خودت پرداخت کردی، خودت را انتخاب کن.'))}</label>
+      <select class="input" id="txPayerPick" onchange="txPayerPickChanged()">${txMemberOptions(payer)}</select>
     </div>
-    <div class="small muted" style="margin-top:6px">${tr('سهم: {n}', { n: names || tr('هنوز کسی انتخاب نشده') })}</div>
-    <div class="small muted">${tr('پرداخت‌کننده: {n}', { n: payer || tr('—') })} · ${tr('از حساب: {a}', { a: acc ? esc(acc.name) : tr('بدون حساب') })}</div>
+    ${txShared ? '' : `<div class="field" style="margin-bottom:0"><label>${tr('این خرج برای چه کسی بود؟')} ${infoTip(tr('اگر برای خودت است، همان را انتخاب کن؛ اگر برای کسِ دیگری از جیبِ خودت خریدی، اسمِ او را انتخاب کن تا در پاکتِ خودش بنشیند.'))}</label>
+      <select class="input" id="txForSel" onchange="txForChanged()">${txMemberOptions(forWho)}</select>
+    </div>`}
+    <div class="small muted" style="margin-top:8px">${txShared
+      ? tr('پرداخت‌کننده: {n}', { n: payer ? esc(memberName(payer)) : tr('—') })
+      : tr('پول از جیبِ {p} می‌رود و خرجِ {f} می‌شود.', { p: esc(payer ? memberName(payer) : '—'), f: esc(forWho ? memberName(forWho) : '—') })}</div>
+    ${acc ? `<div class="small muted">${tr('از حساب: {a}', { a: esc(acc.name) })}</div>` : ''}
   </div>`;
 }
 
@@ -438,6 +468,8 @@ export function txSharedToggle() {
   if (txShared) {
     if (!txSplit.length) txSplit = members().map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
     if (!txPayer) txPayer = myMemberId() || (members()[0] || {}).id || '';
+  } else if (!txFor) {
+    txFor = txPayer;
   }
   txPaintShared();
 }
@@ -449,13 +481,45 @@ export function txAccountChanged() {
   if (a && a.scope === 'shared' && !txShared) {
     toast(tr('این حساب مشترک است. اگر این خرج مالِ خانواده بود، «مشترک» را بزن.'));
   }
+  // پرداخت‌کننده، پیش‌فرض: مالکِ حساب
+  const owner = accountOwnerId(a);
+  if (owner) {
+    txPayer = owner;
+    if (!txFor) txFor = owner;
+  } else if (!txPayer) {
+    txPayer = myMemberId() || (members()[0] || {}).id || '';
+  }
   syncTxAmountLabel();
   txPaintShared();
 }
 
+// تغییرِ پرداخت‌کننده یا مصرف‌کننده در فرمِ تراکنش
+export function txPayerPickChanged() {
+  const el = document.getElementById('txPayerPick');
+  if (el) txPayer = el.value || '';
+  if (!txFor) txFor = txPayer;
+  txPaintShared();
+}
+export function txForChanged() {
+  const el = document.getElementById('txForSel');
+  if (el) txFor = el.value || '';
+  txPaintShared();
+}
+
+// راهنمای مالکِ حساب (چه کسی این حساب را دارد)
+export function acctOwnerHint() {
+  const el = document.getElementById('aOwner');
+  const hint = document.getElementById('aOwnerHint');
+  if (!el || !hint) return;
+  const id = el.value;
+  hint.textContent = id
+    ? tr('خرج‌های این حساب در پاکتِ {n} می‌نشینند و پولش از جیبِ او حساب می‌شود.', { n: esc(memberName(id)) })
+    : tr('نامشخص: خرج‌های این حساب به «من» نسبت داده می‌شوند.');
+}
+
 export function txPaintShared() {
-  const wrap = document.getElementById('txSharedWrap');
-  if (wrap) wrap.innerHTML = txSharedBlockHtml();
+  const wrap = document.getElementById('txFamWrap');
+  if (wrap) wrap.innerHTML = txFamilyBlockHtml();
   const btn = document.getElementById('txSharedBtn');
   if (btn) {
     btn.classList.toggle('primary', txShared);
@@ -1744,7 +1808,19 @@ export function saveTx() {
     cat,
     shared: txShared ? true : false,
     split: txShared ? txSplit.filter((x) => x.w > 0) : [],
-    payerId: txShared ? (txPayer || '') : '',
+    payerId: (() => {
+      // فقط وقتی ذخیره می‌شود که با مالکِ حساب فرق کند؛ وگرنه از خودِ حساب
+      // معلوم می‌شود (و اگر «من» عوض شود، همراهِ خودش عوض می‌شود)
+      const owner = accountOwnerId(accountById(accountId));
+      const p = txPayer || owner || myMemberId();
+      return owner && p === owner ? '' : p;
+    })(),
+    forId: txShared ? '' : (() => {
+      const owner = accountOwnerId(accountById(accountId));
+      const p = txPayer || owner || myMemberId();
+      const f = txFor || p;
+      return f === p ? '' : f;
+    })(),
     sub: type === 'out' && !invoice ? txSub || '' : '',
     tags: type === 'out' && !invoice && cat === 'fun' ? txTags.slice() : [],
     reflect,
@@ -2467,6 +2543,13 @@ export function openAccountForm(a, presetBank) {
       <div class="small muted" style="margin-top:6px" id="aScopeHint">${acctScope === 'shared' ? tr('بقیهٔ اعضای خانواده این حساب را می‌بینند و می‌توانند ازش خرج ثبت کنند.') : tr('این حساب فقط مالِ توست؛ بقیهٔ خانواده آن را نمی‌بینند.')}</div>
       ${isEdit && !a.__preset ? `<button type="button" class="btn sm ghost block" style="margin-top:8px" onclick="acctScopePreview()">${icon('info')} ${tr('پیش‌نمایشِ اثرِ این تغییر')}</button>` : ''}
     </div>
+    ${hasFamily() ? `<div class="field"><label>${tr('این حساب مالِ کیست؟')}</label>
+      <select class="input" id="aOwner" onchange="acctOwnerHint()">
+        <option value="">${tr('نامشخص')}</option>
+        ${members().map((m) => `<option value="${m.id}" ${a && a.ownerId === m.id ? 'selected' : ''}>${esc(m.name)}${m.id === myMemberId() ? ' · ' + tr('من') : ''}</option>`).join('')}
+      </select>
+      <div class="small muted" style="margin-top:6px" id="aOwnerHint"></div>
+    </div>` : ''}
     <div class="field" id="aBalWrap" style="${acctScope === 'shared' ? '' : 'display:none'}">
       <label class="srow" style="cursor:pointer">
         <span class="smid"><span class="st1">${tr('موجودی برای بقیه')}</span><span class="st2">${tr('اگر خاموش باشد، بقیه فقط خرج‌های این حساب را می‌بینند، نه موجودی‌اش را.')}</span></span>
@@ -2527,6 +2610,7 @@ function collectAccountForm() {
     initial: parseFloat(document.getElementById('aInit').value) || 0,
     scope: acctScope === 'shared' ? 'shared' : 'private',
     showBalance: acctScope === 'shared' ? acctShowBal : false,
+    ownerId: (document.getElementById('aOwner') || {}).value || '',
     updatedAt: Date.now(),
   };
   // شمارهٔ کامل ذخیره نمی‌شود: فقط ۴ رقم آخر + شناسهٔ بانک

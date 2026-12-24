@@ -1189,3 +1189,30 @@ body.locked #fabMenu{display:none}
 }
 #fab{transition:transform .3s var(--ease), bottom .28s var(--ease), box-shadow .2s}
 #scanFab{transition:transform .3s var(--ease), box-shadow .2s}
+
+/* ── گزارشِ پاکت‌ها: نمودارِ ستونیِ انباشته ───────────────────────────── */
+.pkrows{display:flex;flex-direction:column;gap:var(--sp-3);margin-top:var(--sp-2)}
+.pkrow{display:block}
+.pkrow-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:5px}
+.pkrow-name{font-weight:700;font-size:var(--fs-sm)}
+.pkrow-amt{font-weight:800;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.pkrow.over .pkrow-amt{color:var(--red)}
+.pkrow-sub{font-size:var(--fs-xs);color:var(--muted);margin-top:4px;display:flex;gap:8px;flex-wrap:wrap}
+.pkrow-sub b{color:var(--text);font-weight:700}
+.pstack{position:relative;display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--card2)}
+.ps{height:100%}
+.ps.s-self{background:var(--mc,var(--blue))}
+.ps.s-oth{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mc,var(--blue)) 55%,transparent) 0 4px,transparent 4px 8px)}
+.ps.s-for{background-color:color-mix(in srgb,var(--orange) 16%,transparent);background-image:repeating-linear-gradient(135deg,var(--orange) 0 2px,transparent 2px 6px)}
+.ps-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--text);opacity:.5;border-radius:2px}
+.pklegend{display:flex;gap:12px;flex-wrap:wrap;font-size:var(--fs-xs);color:var(--muted);margin-top:var(--sp-2)}
+.pklegend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-inline-end:4px;vertical-align:-1px}
+.pklegend .sw.s-self{background:var(--mc,var(--blue))}
+.pklegend .sw.s-oth{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mc,var(--blue)) 55%,transparent) 0 4px,transparent 4px 8px)}
+.pklegend .sw.s-for{background-color:color-mix(in srgb,var(--orange) 16%,transparent);background-image:repeating-linear-gradient(135deg,var(--orange) 0 2px,transparent 2px 6px)}
+.warn{color:var(--orange)}
+.flowtab,.memtab{width:100%;border-collapse:collapse;font-size:var(--fs-xs)}
+.flowtab th,.memtab th{font-weight:700;color:var(--muted);padding:5px 3px;text-align:center}
+.flowtab td,.memtab td{padding:7px 3px;text-align:center;border-top:1px solid var(--border-soft);font-variant-numeric:tabular-nums}
+.memtab th:first-child{text-align:start}
+.memtab td b{font-weight:800}

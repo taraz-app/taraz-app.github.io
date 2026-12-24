@@ -9,15 +9,16 @@
 import {
   state, save, spentIn, budgetOf, targetOf, profileFor, txAmountToman,
   accountById, activeAccounts, sortTxs, institutionOf, accountCurrent,
-  CATS, catSpent,
+  CATS, catSpent, myMemberId, setMyMemberId, splitOf, splitShares, shareOf,
+  isShared, payerOf, consumersOf, memberShareOf, memberShareRatio, spendItems,
+  accountOwnerId, famMembers, weightShareOf,
 } from './state.js';
-import { uid, store, esc, toFa, fmtShort, toast } from './utils.js';
+import { uid, store, esc, toFa, fmtShort, toast, infoTip } from './utils.js';
 import { t as tr } from './i18n.js';
 import { curMonthKey } from './jalali.js';
 import { openModal, closeModal, openSubModal, closeSubModal } from './modal.js';
 import { icon } from './icons.js';
 
-const ME_KEY = 'capital_app_my_member';
 // در فرمِ افزودن/ویرایشِ عضو: آیا این عضو «خودِ کاربر» است؟
 let famFormIsMe = false;
 // عضوِ انتخاب‌شده در گزارش (پیش‌فرض: خودِ کاربر)
@@ -38,12 +39,7 @@ export function memberName(id) {
   const m = memberById(id);
   return m ? m.name : '';
 }
-export function myMemberId() {
-  return store.get(ME_KEY) || '';
-}
-export function setMyMemberId(id) {
-  store.set(ME_KEY, id || '');
-}
+export { myMemberId, setMyMemberId, splitOf, splitShares, shareOf, isShared };
 export function myMember() {
   return memberById(myMemberId());
 }
@@ -98,12 +94,7 @@ export function removeMember(id) {
 
 // سهمِ وزنیِ یک عضو از کل (فقط برای نمایش و مقایسه؛ نه برای بودجه)
 export function weightShare(memberId) {
-  const ms = members();
-  const tot = ms.reduce((s, m) => s + (Number(m.weight) || 0), 0);
-  if (tot <= 0) return 0;
-  const m = memberById(memberId);
-  if (!m) return 0;
-  return (Number(m.weight) || 0) / tot;
+  return weightShareOf(memberId);
 }
 
 // مجموعِ وزنِ اعضا (با در نظر گرفتنِ وزنی که در فرم در حالِ ویرایش است)
@@ -141,53 +132,7 @@ export function weightHintText(editId, newWeight) {
   });
 }
 
-// ── خرجِ مشترک و سهم‌بندی ────────────────────────────────────────────────────
-export function isShared(t) {
-  return !!(t && t.shared);
-}
-
-// سهم‌بندیِ نرمال‌شده: اگر رکورد سهمِ ذخیره‌شده نداشته باشد، همهٔ اعضا با وزنشان
-export function splitOf(t) {
-  const ms = members();
-  if (!ms.length) return [];
-  const raw = t && Array.isArray(t.split) ? t.split : [];
-  const out = [];
-  for (const m of ms) {
-    const r = raw.find((x) => x && x.id === m.id);
-    let w;
-    if (r) w = Number(r.w) || 0;
-    else w = raw.length ? 0 : Number(m.weight) || 1;
-    if (w > 0) out.push({ id: m.id, w });
-  }
-  return out;
-}
-
-// سهمِ هر عضو به تومان؛ باقیماندهٔ گردکردن به آخرین نفر می‌رسد
-export function splitShares(t) {
-  const sh = splitOf(t);
-  const tot = sh.reduce((s, x) => s + x.w, 0);
-  if (!tot) return [];
-  const amount = txAmountToman(t) || 0;
-  const out = [];
-  let acc = 0;
-  sh.forEach((x, i) => {
-    let v;
-    if (i === sh.length - 1) v = Math.round((amount - acc) * 100) / 100;
-    else {
-      v = Math.round((amount * x.w) / tot * 100) / 100;
-      acc += v;
-    }
-    out.push({ id: x.id, amount: v, w: x.w });
-  });
-  return out;
-}
-
-// سهمِ یک عضو از یک رکوردِ مشترک (به تومان)
-export function shareOf(t, memberId) {
-  if (!isShared(t) || !memberId) return 0;
-  const s = splitShares(t).find((x) => x.id === memberId);
-  return s ? s.amount : 0;
-}
+// ── خرجِ مشترک و سهم‌بندی (در state.js است و از اینجا هم در دسترس است) ───────
 
 // سهمِ یک عضو از همهٔ خرج‌های مشترکِ یک ماه (به تومان)
 export function sharedShareIn(mk, memberId) {
@@ -221,6 +166,102 @@ export function familyCatShare(mk, catId) {
   return share;
 }
 
+// ── گزارشِ پاکت‌ها برای یک عضو ───────────────────────────────────────────────
+// هر سند دو چهره دارد: «از کدام جیب» (پرداخت‌کننده) و «برای چه کسی» (مصرف‌کننده).
+// برای هر پاکت:
+//   consumed      مصرفِ من: سهمِ من از خرج‌هایی که خوردم (چه از جیبِ خودم، چه از جیبِ دیگران)
+//   personal      سهمِ من از خرج‌های شخصیِ خودم
+//   shared        سهمِ من از خرج‌های مشترک
+//   fromSelf      سهمِ مصرفِ من که از جیبِ خودم پرداخت شد
+//   fromOthers    سهمِ مصرفِ من که دیگران پرداخت کردند (مهمانیِ خانواده)
+//   paidForOthers سهمِ دیگران که از جیبِ من پرداخت شد (هزینهٔ پنهان)
+//   fromPocket    کلِ پولی که از جیبِ من در این پاکت رفت = fromSelf + paidForOthers
+export function memberPocket(mk, memberId) {
+  const cats = CATS.filter((c) => !c.loan);
+  const pk = {};
+  for (const c of cats) {
+    pk[c.id] = {
+      id: c.id, consumed: 0, personal: 0, shared: 0,
+      fromSelf: 0, fromOthers: 0, paidForOthers: 0, fromPocket: 0, ceiling: 0,
+    };
+  }
+  for (const t of state.transactions || []) {
+    if (!t || t.month !== mk || t.type !== 'out') continue;
+    const payer = payerOf(t);
+    const sharedTx = isShared(t);
+    for (const it of spendItems(t)) {
+      const p = pk[it.cat];
+      if (!p) continue;
+      for (const c of consumersOf(t, it.amount)) {
+        if (c.id === memberId) {
+          p.consumed += c.amount;
+          if (sharedTx) p.shared += c.amount;
+          else p.personal += c.amount;
+          if (payer === memberId) p.fromSelf += c.amount;
+          else p.fromOthers += c.amount;
+        } else if (payer === memberId) {
+          p.paidForOthers += c.amount;
+        }
+      }
+    }
+  }
+  const total = {
+    id: 'total', consumed: 0, personal: 0, shared: 0,
+    fromSelf: 0, fromOthers: 0, paidForOthers: 0, fromPocket: 0, ceiling: 0,
+  };
+  for (const c of cats) {
+    const p = pk[c.id];
+    p.fromPocket = p.fromSelf + p.paidForOthers;
+    p.ceiling = memberCeiling(mk, memberId, c.id);
+    total.consumed += p.consumed;
+    total.personal += p.personal;
+    total.shared += p.shared;
+    total.fromSelf += p.fromSelf;
+    total.fromOthers += p.fromOthers;
+    total.paidForOthers += p.paidForOthers;
+    total.fromPocket += p.fromPocket;
+    total.ceiling += p.ceiling;
+  }
+  return { packets: pk, total, memberId, isMe: !!memberId && memberId === myMemberId() };
+}
+
+// سقفِ پاکتِ یک عضو: بودجهٔ شخصیِ خودش + سهمِ وزنی‌اش از بودجهٔ خانواده
+export function memberCeiling(mk, memberId, catId) {
+  const target = targetOf(catId, mk);
+  if (!target) return 0;
+  const personal = memberId && memberId === myMemberId() ? budgetOf(mk) : 0;
+  const pool = Math.round(familyBudgetOf(mk) * weightShare(memberId));
+  let sharedCeil = Math.round((pool * target) / 100);
+  if (catId === 'fun') {
+    const cap = profileFor(mk).funCap || 0;
+    if (cap > 0 && sharedCeil > cap) sharedCeil = cap;
+  }
+  const personalCeil = Math.round((personal * target) / 100);
+  return personalCeil + sharedCeil;
+}
+
+// ماتریسِ جریانِ پول: از کدام جیب → برای چه کسی
+export function familyFlow(mk) {
+  const cells = {};
+  const byPayer = {};
+  const byConsumer = {};
+  let total = 0;
+  for (const t of state.transactions || []) {
+    if (!t || t.month !== mk || t.type !== 'out') continue;
+    const payer = payerOf(t);
+    for (const it of spendItems(t)) {
+      for (const c of consumersOf(t, it.amount)) {
+        if (!cells[payer]) cells[payer] = {};
+        cells[payer][c.id] = (cells[payer][c.id] || 0) + c.amount;
+        byPayer[payer] = (byPayer[payer] || 0) + c.amount;
+        byConsumer[c.id] = (byConsumer[c.id] || 0) + c.amount;
+        total += c.amount;
+      }
+    }
+  }
+  return { cells, byPayer, byConsumer, total };
+}
+
 // ── گزارشِ «هزینهٔ واقعیِ من» ────────────────────────────────────────────────
 // مصرفِ من = خرجِ شخصیِ من + سهمِ من از خرجِ مشترک
 // سقفِ من  = بودجهٔ شخصیِ من + سهمِ وزنیِ من از بودجهٔ خانواده
@@ -231,24 +272,25 @@ export function familyCatShare(mk, catId) {
 export function realCost(mk, memberId) {
   const me = myMemberId();
   const isMe = !!me && me === memberId;
-  const personal = isMe ? spentIn(mk, 'personal') : 0;
-  const sharedShare = sharedShareIn(mk, memberId);
-  const budgetPersonal = isMe ? budgetOf(mk) : 0;
+  const pk = memberPocket(mk, memberId);
+  const t = pk.total;
   const famBudget = familyBudgetOf(mk);
-  const budgetShare = Math.round(famBudget * weightShare(memberId));
-  const total = personal + sharedShare;
-  const cap = budgetPersonal + budgetShare;
   return {
-    personal,
-    sharedShare,
-    total,
-    budgetPersonal,
-    budgetShare,
+    personal: t.personal,
+    sharedShare: t.shared,
+    consumed: t.consumed,
+    fromSelf: t.fromSelf,
+    fromOthers: t.fromOthers,
+    paidForOthers: t.paidForOthers,
+    // «هزینهٔ واقعیِ من» = پولی که از جیبِ من رفت (مصرفِ خودم + سهمِ دیگران که من دادم)
+    total: t.fromPocket,
+    budgetPersonal: isMe ? budgetOf(mk) : 0,
+    budgetShare: Math.round(famBudget * weightShare(memberId)),
     familyBudget: famBudget,
-    cap,
+    cap: t.ceiling,
     isMe,
-    pct: cap > 0 ? Math.round((total / cap) * 100) : null,
-    hidden: sharedShare,
+    pct: t.ceiling > 0 ? Math.round((t.consumed / t.ceiling) * 100) : null,
+    hidden: t.paidForOthers,
   };
 }
 
@@ -704,47 +746,120 @@ export function famConfirmAccountScope(acctId, toScope) {
   });
 }
 
-// ── پاکت‌های خرجِ مشترک در برابرِ بودجهٔ خانواده ───────────────────────────
-export function familyPocketHtml(mk) {
-  const famB = familyBudgetOf(mk);
-  if (!famB) return '';
-  const cats = CATS.filter((c) => !c.loan && c.id !== 'waste');
-  const rows = cats.map((c) => {
-    const spent = catSpent(mk, c.id, 'shared');
-    const ceil = familyCatShare(mk, c.id);
-    return { c, spent, ceil };
-  }).filter((r) => r.spent > 0 || r.ceil > 0);
+// ── کارتِ پاکت‌های یک عضو ────────────────────────────────────────────────────
+// نمودارِ ستونیِ انباشته: هر ستون سه تکه دارد —
+//   ▓ از جیبِ خودم   (مصرفِ خودم، پولِ خودم)
+//   ▒ از جیبِ دیگران (مصرفِ خودم، پولِ دیگران)
+//   ░ برای دیگران    (پولِ خودم، مصرفِ دیگران — هزینهٔ پنهان)
+// خطِ عمودی = سقفِ پاکت.
+function pocketStackBar(p, scale, mc) {
+  const w = (v) => Math.max(0, Math.min(100, (v / scale) * 100));
+  const parts = [];
+  if (p.fromSelf > 0) parts.push(`<div class="ps s-self" style="width:${w(p.fromSelf).toFixed(2)}%"></div>`);
+  if (p.fromOthers > 0) parts.push(`<div class="ps s-oth" style="width:${w(p.fromOthers).toFixed(2)}%"></div>`);
+  if (p.paidForOthers > 0) parts.push(`<div class="ps s-for" style="width:${w(p.paidForOthers).toFixed(2)}%"></div>`);
+  const tick = p.ceiling > 0 ? `<div class="ps-tick" style="left:${w(p.ceiling).toFixed(2)}%"></div>` : '';
+  return `<div class="pstack" style="--mc:${mc}">${parts.join('')}${tick}</div>`;
+}
+
+export function memberPocketCardHtml(mk, memberId, opts) {
+  const m = memberById(memberId);
+  if (!m) return '';
+  const pk = memberPocket(mk, memberId);
+  const t = pk.total;
+  const cats = CATS.filter((c) => !c.loan);
+  const rows = cats
+    .map((c) => ({ c, p: pk.packets[c.id] }))
+    .filter((r) => r.p.consumed > 0 || r.p.paidForOthers > 0 || r.p.ceiling > 0 || r.c.target > 0);
   if (!rows.length) return '';
-  const maxV = Math.max(1, ...rows.map((r) => Math.max(r.spent, r.ceil)));
-  const W = 100;
-  const body = rows.map(({ c, spent, ceil }) => {
-    const tw = (ceil / maxV) * W;
-    const sw = Math.min(W, (spent / maxV) * W);
-    const over = ceil > 0 && spent > ceil;
-    const left = Math.max(0, ceil - spent);
-    return `<div class="brow ${over ? 'over' : ''}" style="--c:${c.color}">
-      <div class="brow-head">
-        <span class="brow-ic">${icon('cat_' + c.id)}</span>
-        <span class="brow-name">${c.label}</span>
-        <span class="brow-pct">${ceil > 0 ? tr('rep.ofShare', { pct: toFa(Math.round((spent / ceil) * 100)) }) : tr('pk.noCeil')}</span>
-      </div>
-      <svg class="bullet" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
-        <rect class="b-track" x="0" y="0" width="100" height="14" rx="7"/>
-        ${tw > 0 ? `<rect class="b-target" x="${(W - tw).toFixed(2)}" y="0" width="${tw.toFixed(2)}" height="14" rx="7"/>` : ''}
-        ${sw > 0 ? `<rect class="b-actual" x="${(W - sw).toFixed(2)}" y="4" width="${sw.toFixed(2)}" height="6" rx="3"/>` : ''}
-      </svg>
-      <div class="brow-foot">
-        <span>${fmtShort(spent)}</span>
-        <span class="${over ? 'red' : 'muted'}">${ceil > 0 ? (over ? tr('rep.overPlan', { amt: fmtShort(spent - ceil) }) : tr('rep.left', { amt: fmtShort(left) })) : tr('pk.noCeil')}</span>
-      </div>
-    </div>`;
-  }).join('');
+  const maxV = Math.max(
+    1,
+    ...rows.map((r) => Math.max(r.p.consumed + r.p.paidForOthers, r.p.ceiling))
+  );
+  const scale = maxV * 1.06;
+  const body = rows
+    .map(({ c, p }) => {
+      const over = c.target > 0 && p.ceiling > 0 && p.consumed > p.ceiling;
+      const left = p.ceiling > 0 ? Math.max(0, p.ceiling - p.consumed) : 0;
+      const sub = [];
+      sub.push(`<span class="muted">${tr('از جیبِ خودم')} <b>${fmtShort(p.fromSelf)}</b></span>`);
+      if (p.fromOthers > 0) sub.push(`<span class="muted">${tr('از جیبِ دیگران')} <b>${fmtShort(p.fromOthers)}</b></span>`);
+      if (p.paidForOthers > 0) sub.push(`<span class="warn">${tr('برای دیگران')} <b>${fmtShort(p.paidForOthers)}</b></span>`);
+      return `<div class="pkrow ${over ? 'over' : ''}">
+        <div class="pkrow-head">
+          <span class="pkrow-name">${c.emoji} ${esc(c.label)}</span>
+          <span class="pkrow-amt">${fmtShort(p.consumed)}${p.ceiling ? `<span class="muted small"> / ${fmtShort(p.ceiling)}</span>` : ''}</span>
+        </div>
+        ${pocketStackBar(p, scale, colorOf(memberId))}
+        <div class="pkrow-sub">${sub.join(' · ')}</div>
+        ${p.ceiling > 0 ? `<div class="pkrow-sub">${over ? `<span class="red">${tr('از سقف رد شد')}</span>` : `<span class="muted">${tr('مانده')} ${fmtShort(left)}</span>`}</div>` : ''}
+      </div>`;
+    })
+    .join('');
+  const head = pk.isMe
+    ? [
+      [tr('مصرفِ من'), fmtShort(t.consumed)],
+      [tr('از جیبِ خودم'), fmtShort(t.fromSelf)],
+      [tr('از جیبِ دیگران'), fmtShort(t.fromOthers)],
+      [tr('برای دیگران از جیبِ من'), fmtShort(t.paidForOthers)],
+      [tr('از جیبِ من رفت'), fmtShort(t.fromPocket)],
+    ]
+    : [
+      [tr('مصرفِ {n}', { n: esc(m.name) }), fmtShort(t.consumed)],
+      [tr('از جیبِ خودش'), fmtShort(t.fromSelf)],
+      [tr('از جیبِ دیگران'), fmtShort(t.fromOthers)],
+      [tr('برای دیگران از جیبِ او'), fmtShort(t.paidForOthers)],
+    ];
+  const budget = budgetOf(mk);
   return `<div class="card">
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
-      <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('پاکت‌های خانواده')}</h3>
-      <span class="small muted">${tr('بودجهٔ خانواده {b}', { b: fmtShort(famB) })}</span>
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}${infoTip(tr('هر پاکت سه تکه دارد: سهمی که از جیبِ خودم خوردم، سهمی که دیگران برایم دادند، و سهمی که من برای دیگران دادم. خطِ عمودی سقفِ پاکت است.'))}</h3>
+      <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
     </div>
-    <div class="bullets">${body}</div>
+    <div class="bullets" style="margin-bottom:8px">
+      ${head.map((r) => `<div class="bl"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}
+    </div>
+    <div class="pklegend" style="--mc:${colorOf(memberId)}">
+      <span><i class="sw s-self"></i>${tr('از جیبِ خودم')}</span>
+      <span><i class="sw s-oth"></i>${tr('از جیبِ دیگران')}</span>
+      <span><i class="sw s-for"></i>${tr('برای دیگران')}</span>
+    </div>
+    <div class="pkrows">${body}</div>
+    ${opts && opts.extra ? opts.extra : ''}
+  </div>`;
+}
+
+// ── ماتریسِ جریانِ پول: از کدام جیب → برای چه کسی ───────────────────────────
+export function familyFlowHtml(mk) {
+  const ms = members();
+  if (ms.length < 2) return '';
+  const fl = familyFlow(mk);
+  const payers = ms.filter((m) => (fl.byPayer[m.id] || 0) > 0);
+  const consumers = ms.filter((m) => (fl.byConsumer[m.id] || 0) > 0);
+  if (!payers.length || !consumers.length) return '';
+  const maxV = Math.max(1, ...Object.keys(fl.cells).flatMap((p) => Object.keys(fl.cells[p]).map((c) => fl.cells[p][c])));
+  const head = `<tr><th></th>${consumers.map((c) => `<th style="color:${colorOf(c.id)}">${esc(c.name)}</th>`).join('')}</tr>`;
+  const rows = payers
+    .map((p) => {
+      const cells = consumers
+        .map((c) => {
+          const v = (fl.cells[p.id] || {})[c.id] || 0;
+          const alpha = v > 0 ? 0.12 + 0.78 * Math.min(1, v / maxV) : 0;
+          const bg = v > 0 ? `background:${colorOf(p.id)}${Math.round(alpha * 255).toString(16).padStart(2, '0')}` : '';
+          const strong = p.id === c.id ? 'font-weight:700' : '';
+          return `<td style="${bg};${strong}">${v > 0 ? fmtShort(v) : '·'}</td>`;
+        })
+        .join('');
+      return `<tr><th style="color:${colorOf(p.id)}">${esc(p.name)}</th>${cells}</tr>`;
+    })
+    .join('');
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <h3 style="margin:0;display:flex;align-items:center">${icon('chart')} ${tr('پولِ خانواده کجا رفت')}</h3>
+      <span class="small muted">${tr('ردیف: از کدام جیب · ستون: برای چه کسی')}</span>
+    </div>
+    <table class="flowtab"><thead>${head}</thead><tbody>${rows}</tbody></table>
+    <div class="hint" style="margin-top:8px">${tr('خانه‌ی پررنگ یعنی پولِ آن جیب صرفِ آن مصرف‌کننده شده؛ پایین‌ترین راست یعنی مصرفِ خودم با پولِ خودم.')}</div>
   </div>`;
 }
 
@@ -823,6 +938,51 @@ export function famDoAttach(txId, acctId) {
   toast(tr('به حسابِ {n} وصل شد', { n: a.name }));
 }
 
+// ارزشِ خانواده: «کالا» (هر سند یک‌بار با مبلغِ کامل) در برابرِ «فایده»
+// (هر تومان به‌اضافهٔ سهم‌هایی که دیگران از آن خوردند).
+export function familyValue(mk) {
+  const fl = familyFlow(mk);
+  let added = 0;
+  for (const m of members()) added += memberPocket(mk, m.id).total.fromOthers;
+  return { goods: fl.total, added, value: fl.total + added };
+}
+
+// جدولِ کوتاهِ اعضا: مصرفِ هرکس، از جیبِ خودش، از جیبِ دیگران، و پولی که برای دیگران داده
+export function familyMembersTableHtml(mk) {
+  const ms = members();
+  if (ms.length < 2) return '';
+  const rows = ms
+    .map((m) => {
+      const t = memberPocket(mk, m.id).total;
+      const me = m.id === myMemberId();
+      return `<tr>
+        <th style="color:${colorOf(m.id)}">${esc(m.name)}${me ? ' · ' + tr('من') : ''}</th>
+        <td><b>${fmtShort(t.consumed)}</b></td>
+        <td>${fmtShort(t.fromSelf)}</td>
+        <td>${t.fromOthers ? `<span class="muted">${fmtShort(t.fromOthers)}</span>` : '·'}</td>
+        <td>${t.paidForOthers ? `<span class="warn">${fmtShort(t.paidForOthers)}</span>` : '·'}</td>
+        <td><b>${fmtShort(t.fromPocket)}</b></td>
+      </tr>`;
+    })
+    .join('');
+  return `<div class="card">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('خرجِ هر عضو')}</h3>
+    </div>
+    <table class="memtab">
+      <thead><tr>
+        <th></th>
+        <th>${tr('مصرف')}</th>
+        <th>${tr('از جیبِ خودش')}</th>
+        <th>${tr('از جیبِ دیگران')}</th>
+        <th>${tr('برای دیگران')}</th>
+        <th>${tr('از جیبِ او رفت')}</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </div>`;
+}
+
 // ── کارتِ خانواده در گزارش ───────────────────────────────────────────────────
 export function familyCardHtml(mk, selId) {
   const ms = members();
@@ -849,15 +1009,19 @@ export function familyCardHtml(mk, selId) {
   // خرجِ شخصیِ بقیه در دفترِ خصوصیِ خودشان است و اینجا دیده نمی‌شود.
   const rows = rc.isMe
     ? [
-      [tr('خرجِ شخصیِ من'), fmtShort(rc.personal)],
-      [tr('سهمِ من از مشترک'), fmtShort(rc.sharedShare)],
-      [tr('هزینهٔ واقعیِ ماه'), fmtShort(rc.total)],
+      [tr('مصرفِ من'), fmtShort(rc.consumed)],
+      [tr('از جیبِ خودم'), fmtShort(rc.fromSelf)],
+      [tr('از جیبِ دیگران'), fmtShort(rc.fromOthers)],
+      [tr('برای دیگران از جیبِ من'), fmtShort(rc.paidForOthers)],
+      [tr('از جیبِ من رفت'), fmtShort(rc.total)],
       [tr('سقفِ من'), fmtShort(rc.cap) + (pctTxt ? ' · ' + pctTxt : '')],
     ]
     : [
-      [tr('سهمِ {n} از مشترک', { n: esc(m.name) }), fmtShort(rc.sharedShare)],
-      [tr('سهمِ او از بودجهٔ خانواده'), fmtShort(rc.budgetShare)],
-      [tr('هزینهٔ واقعیِ {n} (فقطِ مشترک)', { n: esc(m.name) }), fmtShort(rc.total)],
+      [tr('مصرفِ {n}', { n: esc(m.name) }), fmtShort(rc.consumed)],
+      [tr('از جیبِ خودش'), fmtShort(rc.fromSelf)],
+      [tr('از جیبِ دیگران'), fmtShort(rc.fromOthers)],
+      [tr('برای دیگران از جیبِ او'), fmtShort(rc.paidForOthers)],
+      [tr('سقفِ او'), fmtShort(rc.cap) + (pctTxt ? ' · ' + pctTxt : '')],
     ];
   // اگر هنوز «من» تعیین نشده، یادآوریِ مهم
   const noMe = !me
@@ -874,10 +1038,19 @@ export function familyCardHtml(mk, selId) {
     </div>
     ${noMe}
     <div class="hint" style="margin-top:8px">${rc.isMe
-      ? tr('هزینهٔ پنهانِ {n}: {v} — خرجی که از حسابِ خودت کم نشد ولی مصرفش مالِ تو بود', { n: esc(m.name), v: fmtShort(rc.hidden) })
-      : tr('سهمِ {n} از خرج‌های مشترک این ماه: {v}', { n: esc(m.name), v: fmtShort(rc.hidden) })}</div>
+      ? tr('هزینهٔ پنهان: {v} — پولی که از جیبِ تو رفت ولی مصرفش مالِ دیگران بود', { v: fmtShort(rc.hidden) })
+      : tr('پرداخت کرد برای دیگران: {v}', { v: fmtShort(rc.hidden) })}</div>
     ${!rc.isMe ? `<div class="hint" style="margin-top:6px">${tr('خرجِ شخصی و بودجهٔ شخصیِ {n} در دفترِ خصوصیِ خودش است و اینجا دیده نمی‌شود.', { n: esc(m.name) })}</div>` : ''}
     ${famB ? `<div class="hint" style="margin-top:6px">${tr('بودجهٔ خانواده {b} · خرجِ مشترک {s}', { b: fmtShort(famB), s: fmtShort(famSpent) })}</div>` : ''}
+    ${ms.length > 1 ? (() => {
+      const fv = familyValue(mk);
+      return `<div class="grid3" style="margin-top:10px">
+        <div class="stat"><div class="lbl">${tr('کالا (هر سند یک‌بار)')}</div><div class="val">${fmtShort(fv.goods)}</div></div>
+        <div class="stat"><div class="lbl">${tr('فایده (با سهمِ دیگران)')}</div><div class="val green">${fmtShort(fv.value)}</div></div>
+        <div class="stat"><div class="lbl">${tr('ارزشِ افزوده')}</div><div class="val blue">${fmtShort(fv.added)}</div></div>
+      </div>
+      <div class="hint" style="margin-top:6px">${tr('هر تومانی که بین چند نفر تقسیم شد، یک‌بار کالا و چند بار فایده است.')}</div>`;
+    })() : ''}
     ${noAcc.length ? `<button type="button" class="btn sm ghost" style="margin-top:8px" onclick="famOpenNoAccount('${mk}')">${icon('info')} ${tr('{n} خرجِ مشترکِ بدونِ حساب ({v})', { n: toFa(noAcc.length), v: fmtShort(noAcc.reduce((s, t) => s + (t.amount || 0), 0)) })}</button>` : ''}
   </div>`;
 }

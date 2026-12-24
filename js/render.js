@@ -39,7 +39,7 @@ import {
   institutionOf, baseCur, currencyInfo, curName, setTargetMonth,
   isRefundTx, isReversed, refundedInTxUnit } from './state.js';
 import { reflectRow } from './reflect.js';
-import { isShared, memberName, splitShares, shareOf, members, myMemberId, colorOf, hasFamily, familyCardHtml, familyPocketHtml, famSelect, famOpenNoAccount, realCost } from './family.js';
+import { isShared, memberName, splitShares, shareOf, members, myMemberId, colorOf, hasFamily, familyCardHtml, memberPocketCardHtml, familyMembersTableHtml, familyFlowHtml, famSelect, famOpenNoAccount, realCost } from './family.js';
 import { cardHtml, bankOf, curIconHtml, exchangeOf, exchangeIconHtml } from './cards.js';
 
 export let txMonth = curMonthKey();
@@ -560,19 +560,28 @@ export function renderReport() {
   // کارتِ خانواده: هزینهٔ واقعیِ من، سهمِ مشترک و بودجهٔ خانواده
   const famCard = familyCardHtml(mk);
   if (famCard) html += famCard;
-  const famPockets = familyPocketHtml(mk);
-  if (famPockets) html += famPockets;
+  const memTable = familyMembersTableHtml(mk);
+  if (memTable) html += memTable;
+  const flowTab = familyFlowHtml(mk);
+  if (flowTab) html += flowTab;
 
-  html += `<div class="card">
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
-      <h3 style="margin:0;display:flex;align-items:center">${tr('rep.pockets')}${infoTip(budget ? tr('rep.tipBudget') : tr('rep.tipNoBudget'))}</h3>
-      <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
-    </div>
-    <div style="height:8px"></div>
-    <div class="bullets">${bulletRows(mk, budget, totalSpent)}</div>
-    ${clarityStrip(mk)}
-    ${reflectRow(mk)}
-  </div>`;
+  // پاکت‌ها: مصرفِ من، از جیبِ خودم، از جیبِ دیگران، و پولی که برای دیگران دادم
+  const meId = myMemberId();
+  const pktExtra = `${clarityStrip(mk)}${reflectRow(mk)}`;
+  if (meId) {
+    const pktCard = memberPocketCardHtml(mk, meId, { extra: pktExtra });
+    if (pktCard) html += pktCard;
+  } else {
+    html += `<div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:4px">
+        <h3 style="margin:0;display:flex;align-items:center">${tr('rep.pockets')}${infoTip(budget ? tr('rep.tipBudget') : tr('rep.tipNoBudget'))}</h3>
+        <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
+      </div>
+      <div style="height:8px"></div>
+      <div class="bullets">${bulletRows(mk, budget, totalSpent)}</div>
+      ${pktExtra}
+    </div>`;
+  }
 
   if (f.out || f.in) {
     html += `<div class="card" style="padding:0;overflow:hidden"><button type="button" class="entry" onclick="openPocketLedger('loan','${mk}')">
