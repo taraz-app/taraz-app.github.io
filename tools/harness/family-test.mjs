@@ -671,12 +671,20 @@ check('از جیبِ خودم = ۱۱m', pkMe.total.fromSelf === 11000000, String
 check('از جیبِ دیگران = ۳m', pkMe.total.fromOthers === 3000000, String(pkMe.total.fromOthers));
 check('برای دیگران از جیبِ من = ۵m', pkMe.total.paidForOthers === 5000000, String(pkMe.total.paidForOthers));
 check('از جیبِ من رفت = ۱۶m', pkMe.total.fromPocket === 16000000, String(pkMe.total.fromPocket));
+// چیزی که از پاکت کم می‌شود: مصرفِ من + سهمِ دیگران که از جیبِ من دادم
+check('از پاکتِ ضروریِ من ۱۰m کم شد (۵m سهمِ من + ۵m سهمِ همسرم)', P(pkMe, 'need').charge === 10000000, String(P(pkMe, 'need').charge));
+check('از پاکتِ تفریحِ من ۳m کم شد (که دیگران دادند)', P(pkMe, 'fun').charge === 3000000, String(P(pkMe, 'fun').charge));
+check('جمعِ آنچه از پاکت‌های من کم شد = ۱۹m', pkMe.total.charge === 19000000, String(pkMe.total.charge));
+check('مصرفِ من همچنان ۱۴m است', pkMe.total.consumed === 14000000, String(pkMe.total.consumed));
 
 check('مصرفِ کلِ همسرم = ۸m', pkHer.total.consumed === 8000000, String(pkHer.total.consumed));
 check('همسرم: ۳m از جیبِ خودش', pkHer.total.fromSelf === 3000000, String(pkHer.total.fromSelf));
 check('همسرم: ۵m از جیبِ من', pkHer.total.fromOthers === 5000000, String(pkHer.total.fromOthers));
 check('همسرم: ۳m برای من از جیبِ خودش', pkHer.total.paidForOthers === 3000000, String(pkHer.total.paidForOthers));
 check('همسرم: خرجِ شخصی ندارد', pkHer.total.personal === 0, String(pkHer.total.personal));
+check('از پاکتِ ضروریِ همسرم ۵m کم شد', P(pkHer, 'need').charge === 5000000, String(P(pkHer, 'need').charge));
+check('از پاکتِ تفریحِ همسرم ۶m کم شد (۳m مصرف + ۳m که برای من داد)', P(pkHer, 'fun').charge === 6000000, String(P(pkHer, 'fun').charge));
+check('جمعِ آنچه از پاکت‌های همسرم کم شد = ۱۱m', pkHer.total.charge === 11000000, String(pkHer.total.charge));
 
 // هویت‌ها
 check('هویتِ ۱: مصرفِ من = از جیبِ خودم + از جیبِ دیگران',
@@ -699,9 +707,10 @@ check('جریان: از جیبِ همسرم، برای خودش = ۳m', (fl.cell
 check('جمعِ جریان = کالا', fl.total === fv.goods, fl.total + '/' + fv.goods);
 
 // دامنه‌های هزینه در state
-check('catSpent پیش‌فرض = مصرفِ من (۵m در ضروری)', st.catSpent(M0, 'need') === 5000000, String(st.catSpent(M0, 'need')));
+check('catSpent پیش‌فرض = آنچه از پاکتِ من کم شد (۱۰m در ضروری)', st.catSpent(M0, 'need') === 10000000, String(st.catSpent(M0, 'need')));
+check('catSpent(مصرفِ من) با scope صریح = ۵m در ضروری', st.catSpent(M0, 'need', 'consume') === 5000000, String(st.catSpent(M0, 'need', 'consume')));
 check('catSpent(shared) = کلِ خرجِ مشترک (۱۰m)', st.catSpent(M0, 'need', 'shared') === 10000000, String(st.catSpent(M0, 'need', 'shared')));
-check('spentIn پیش‌فرض = مصرفِ من (۱۴m)', st.spentIn(M0) === 14000000, String(st.spentIn(M0)));
+check('spentIn پیش‌فرض = آنچه از پاکت‌های من کم شد (۱۹m)', st.spentIn(M0) === 19000000, String(st.spentIn(M0)));
 check('spentIn(personal) = خرجِ شخصیِ من (۶m)', st.spentIn(M0, 'personal') === 6000000, String(st.spentIn(M0, 'personal')));
 check('پرداخت‌کنندهٔ سندِ اول منم', st.payerOf(st.state.transactions.find((t) => t.id === 'h1')) === me2.id);
 check('پرداخت‌کنندهٔ سندِ دوم همسرم است', st.payerOf(st.state.transactions.find((t) => t.id === 'h2')) === her2.id);
@@ -737,6 +746,8 @@ check('ولی «برای دیگران از جیبِ من» زیاد شد', pkMe2
 check('و در پاکتِ او نشست', pkHer2.packets.need.consumed === 10000000, String(pkHer2.packets.need.consumed));
 check('و از جیبِ دیگران حساب شد', pkHer2.packets.need.fromOthers === 10000000, String(pkHer2.packets.need.fromOthers));
 check('از جیبِ من رفت = ۲۱m', pkMe2.total.fromPocket === 21000000, String(pkMe2.total.fromPocket));
+check('از پاکت‌های من کم شد = ۲۴m (مصرفِ من + سهمِ دیگران که دادم)', pkMe2.total.charge === 24000000, String(pkMe2.total.charge));
+check('و از پاکتِ او هم کم شد', pkHer2.total.charge === 16000000, String(pkHer2.total.charge));
 
 // ── ۲۹. ترجمهٔ انگلیسیِ رشته‌های تازه ────────────────────────────────────
 const EN_POCKET = [

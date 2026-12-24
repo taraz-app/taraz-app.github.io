@@ -1259,4 +1259,9 @@ export default {
   'مصرف‌کننده': 'Spent for',
 
   'هر پاکت سه تکه دارد: سهمی که از جیبِ خودم خوردم، سهمی که دیگران برایم دادند، و سهمی که من برای دیگران دادم. خطِ عمودی سقفِ پاکت است.': 'Each packet has three parts: what I consumed from my own pocket, what others paid for me, and what I paid for others. The vertical line is the packet ceiling.',
+
+  'از پاکت‌های من کم شد': 'Deducted from my packets',
+  'از پاکتِ {n} کم شد': 'Deducted from {n}’s packets',
+  'از پاکت کم شد': 'From packets',
+  'عددِ هر پاکت آنچه از آن پاکت کم شده است: سهمِ مصرفِ خودم + سهمِ دیگران که از جیبِ خودم دادم. سه تکهٔ نمودار می‌گویند از کدام جیب آمده. خطِ عمودی سقفِ پاکت است.': 'Each packet’s number is what was deducted from it: my own consumption plus the share of the others that I paid for. The three parts of the bar say whose pocket it came from. The vertical line is the packet ceiling.',
 };

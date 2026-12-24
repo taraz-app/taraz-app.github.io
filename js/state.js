@@ -623,6 +623,20 @@ export function memberShareRatio(t, memberId) {
   return who === memberId ? 1 : 0;
 }
 
+// آنچه از پاکتِ یک عضو کم می‌شود: سهمِ مصرفِ خودش + سهمِ دیگران که از جیبِ
+// خودش پرداخت کرده. یعنی هر تومانی که از جیبِ او در این پاکت خارج شده.
+export function memberChargeOf(t, memberId, baseAmount) {
+  if (!t || !memberId) return 0;
+  const amt = baseAmount != null ? baseAmount : txAmountToman(t) || 0;
+  const payer = payerOf(t);
+  let v = 0;
+  for (const c of consumersOf(t, amt)) {
+    if (c.id === memberId) v += c.amount;
+    else if (payer === memberId) v += c.amount;
+  }
+  return v;
+}
+
 // مصرف‌کننده‌های یک سند: این خرج برای چه کسانی بود.
 // مشترک: وزن‌ها؛ شخصی: یک نفر (forId)، وگرنه همان پرداخت‌کننده.
 export function consumersOf(t, baseAmount) {
@@ -681,7 +695,8 @@ export function spendItems(t) {
 // دامنهٔ هزینه:
 //   'personal' — فقط خرجِ شخصی (بدونِ سهمِ مشترک)
 //   'shared'   — کلِ خرجِ مشترکِ خانواده (مبلغِ کامل، بدونِ تقسیم)
-//   'mine'     — مصرفِ من: خرجِ شخصیِ خودم + سهمِ من از خرجِ مشترک
+//   'mine'     — آنچه از پاکت‌های من کم می‌شود: مصرفِ من + سهمِ دیگران که از جیبِ من دادم
+//   'consume'  — فقط مصرفِ من (بدونِ سهمِ دیگرانی که از جیبِ من دادم)
 // پیش‌فرض (وقتی scope داده نشده): اگر «من» تعیین شده، 'mine' وگرنه 'personal'
 export function defaultScope() {
   return myMemberId() ? 'mine' : 'personal';
@@ -698,6 +713,10 @@ export function spentIn(mk, scope) {
   for (const t of state.transactions) {
     if (t.month !== mk || t.type !== 'out') continue;
     if (scope === 'mine') {
+      for (const it of spendItems(t)) s += memberChargeOf(t, me, it.amount);
+      continue;
+    }
+    if (scope === 'consume') {
       for (const it of spendItems(t)) s += memberShareOf(t, me, it.amount);
       continue;
     }
@@ -746,6 +765,13 @@ export function catSpent(mk, catId, scope) {
     if (scope === 'mine') {
       for (const it of spendItems(t)) {
         if (it.cat !== catId) continue;
+        s += memberChargeOf(t, me, it.amount);
+      }
+      continue;
+    }
+    if (scope === 'consume') {
+      for (const it of spendItems(t)) {
+        if (it.cat !== catId) continue;
         s += memberShareOf(t, me, it.amount);
       }
       continue;
@@ -788,18 +814,19 @@ export function pocketItems(mk, catId, scope) {
         continue;
       }
       if (t.type !== 'out') continue;
-      const ratio = memberShareRatio(t, me);
-      if (!(ratio > 0)) continue;
       const payer = payerOf(t);
+      // سهمِ مصرفِ من، و سهمِ دیگران که از جیبِ من پرداخت شد
+      const myRatio = memberShareRatio(t, me);
+      const othersRatio = payer === me ? Math.max(0, 1 - myRatio) : 0;
+      if (!(myRatio > 0) && !(othersRatio > 0)) continue;
       const keep = spendRatio(t);
       for (const it of spendItems(t)) {
         if (it.cat !== catId) continue;
         const gross = isInvoice(t)
           ? (t.lines.find((l) => l.cat === catId) || {}).amount || 0
           : t.amount || 0;
-        items.push({
+        const base = {
           txId: t.id,
-          amount: gross * ratio,
           title: it.title || (catById(catId) ? catById(catId).label : 'خرج'),
           dateISO: t.dateISO,
           time: t.time || '',
@@ -809,9 +836,21 @@ export function pocketItems(mk, catId, scope) {
           refunded: keep < 1 ? gross * (1 - keep) : 0,
           reversed: keep === 0,
           payerId: payer,
-          paidByOther: !!payer && payer !== me,
           shared: isShared(t),
-        });
+        };
+        if (myRatio > 0) {
+          items.push(Object.assign({}, base, {
+            amount: gross * myRatio,
+            paidByOther: !!payer && payer !== me,
+          }));
+        }
+        if (othersRatio > 0) {
+          items.push(Object.assign({}, base, {
+            amount: gross * othersRatio,
+            forOthers: true,
+            paidByOther: false,
+          }));
+        }
       }
       continue;
     }

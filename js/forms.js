@@ -2997,9 +2997,14 @@ export function openPocketLedger(catId, mk) {
               : it.refunded
                 ? ' <span class="badge">' + tr('{amt} برگشت', { amt: fmtShort(it.refunded) }) + '</span>'
                 : '';
+            const payerBadge = it.forOthers
+              ? ' <span class="badge" style="color:var(--orange)">' + tr('برای دیگران') + '</span>'
+              : it.paidByOther
+                ? ' <span class="badge">' + tr('پرداخت‌کننده: {n}', { n: esc(memberName(it.payerId) || '—') }) + '</span>'
+                : '';
             return `<div class="item" onclick="openTxForm(findTx('${it.txId}'),{back:&quot;openPocketLedger('${catId}','${mk}')&quot;})">
               <div class="mid">
-                <div class="t1">${esc(it.title)}${it.invoice ? (' <span class="badge">' + tr('فاکتور') + '</span>') : ''}${backBadge}</div>
+                <div class="t1">${esc(it.title)}${it.invoice ? (' <span class="badge">' + tr('فاکتور') + '</span>') : ''}${backBadge}${payerBadge}</div>
                 <div class="t2">${fmtDate(it.dateISO)}${it.time ? ' · ' + toFa(it.time) : ''} · ${a ? esc(a.name) : '—'}${it.reversed ? ' · ' + tr('خرج حساب نمی‌شود') : ''}</div>
               </div>
               <div class="amt ${it.inflow ? 'in' : 'out'}"${it.reversed ? ' style="opacity:.5;text-decoration:line-through"' : ''}>${it.inflow ? '+' : '−'}${fmt(it.reversed ? (it.gross || 0) : it.amount)}${a && a.currency !== baseCur() ? ` <small class="muted">${esc(curName(a.currency))}</small><div class="small muted" style="font-weight:400">≈ ${fmtShort(it.amount * rateOf(a.currency))}</div>` : ''}</div>

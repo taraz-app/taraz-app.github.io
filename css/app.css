@@ -1216,3 +1216,6 @@ body.locked #fabMenu{display:none}
 .flowtab td,.memtab td{padding:7px 3px;text-align:center;border-top:1px solid var(--border-soft);font-variant-numeric:tabular-nums}
 .memtab th:first-child{text-align:start}
 .memtab td b{font-weight:800}
+
+.memtabwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.memtab td,.memtab th{white-space:nowrap}

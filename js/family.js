@@ -181,7 +181,7 @@ export function memberPocket(mk, memberId) {
   const pk = {};
   for (const c of cats) {
     pk[c.id] = {
-      id: c.id, consumed: 0, personal: 0, shared: 0,
+      id: c.id, consumed: 0, personal: 0, shared: 0, charge: 0,
       fromSelf: 0, fromOthers: 0, paidForOthers: 0, fromPocket: 0, ceiling: 0,
     };
   }
@@ -206,16 +206,19 @@ export function memberPocket(mk, memberId) {
     }
   }
   const total = {
-    id: 'total', consumed: 0, personal: 0, shared: 0,
+    id: 'total', consumed: 0, personal: 0, shared: 0, charge: 0,
     fromSelf: 0, fromOthers: 0, paidForOthers: 0, fromPocket: 0, ceiling: 0,
   };
   for (const c of cats) {
     const p = pk[c.id];
     p.fromPocket = p.fromSelf + p.paidForOthers;
+    // آنچه از این پاکت کم می‌شود: مصرفِ من + سهمِ دیگران که از جیبِ من دادم
+    p.charge = p.consumed + p.paidForOthers;
     p.ceiling = memberCeiling(mk, memberId, c.id);
     total.consumed += p.consumed;
     total.personal += p.personal;
     total.shared += p.shared;
+    total.charge += p.charge;
     total.fromSelf += p.fromSelf;
     total.fromOthers += p.fromOthers;
     total.paidForOthers += p.paidForOthers;
@@ -279,6 +282,7 @@ export function realCost(mk, memberId) {
     personal: t.personal,
     sharedShare: t.shared,
     consumed: t.consumed,
+    charge: t.charge,
     fromSelf: t.fromSelf,
     fromOthers: t.fromOthers,
     paidForOthers: t.paidForOthers,
@@ -289,7 +293,7 @@ export function realCost(mk, memberId) {
     familyBudget: famBudget,
     cap: t.ceiling,
     isMe,
-    pct: t.ceiling > 0 ? Math.round((t.consumed / t.ceiling) * 100) : null,
+    pct: t.ceiling > 0 ? Math.round((t.charge / t.ceiling) * 100) : null,
     hidden: t.paidForOthers,
   };
 }
@@ -772,23 +776,21 @@ export function memberPocketCardHtml(mk, memberId, opts) {
     .map((c) => ({ c, p: pk.packets[c.id] }))
     .filter((r) => r.p.consumed > 0 || r.p.paidForOthers > 0 || r.p.ceiling > 0 || r.c.target > 0);
   if (!rows.length) return '';
-  const maxV = Math.max(
-    1,
-    ...rows.map((r) => Math.max(r.p.consumed + r.p.paidForOthers, r.p.ceiling))
-  );
+  const maxV = Math.max(1, ...rows.map((r) => Math.max(r.p.charge, r.p.ceiling)));
   const scale = maxV * 1.06;
   const body = rows
     .map(({ c, p }) => {
-      const over = c.target > 0 && p.ceiling > 0 && p.consumed > p.ceiling;
-      const left = p.ceiling > 0 ? Math.max(0, p.ceiling - p.consumed) : 0;
+      const over = c.target > 0 && p.ceiling > 0 && p.charge > p.ceiling;
+      const left = p.ceiling > 0 ? Math.max(0, p.ceiling - p.charge) : 0;
       const sub = [];
+      if (p.consumed !== p.charge) sub.push(`<span>${tr('مصرفِ من')} <b>${fmtShort(p.consumed)}</b></span>`);
       sub.push(`<span class="muted">${tr('از جیبِ خودم')} <b>${fmtShort(p.fromSelf)}</b></span>`);
       if (p.fromOthers > 0) sub.push(`<span class="muted">${tr('از جیبِ دیگران')} <b>${fmtShort(p.fromOthers)}</b></span>`);
       if (p.paidForOthers > 0) sub.push(`<span class="warn">${tr('برای دیگران')} <b>${fmtShort(p.paidForOthers)}</b></span>`);
       return `<div class="pkrow ${over ? 'over' : ''}">
         <div class="pkrow-head">
           <span class="pkrow-name">${c.emoji} ${esc(c.label)}</span>
-          <span class="pkrow-amt">${fmtShort(p.consumed)}${p.ceiling ? `<span class="muted small"> / ${fmtShort(p.ceiling)}</span>` : ''}</span>
+          <span class="pkrow-amt">${fmtShort(p.charge)}${p.ceiling ? `<span class="muted small"> / ${fmtShort(p.ceiling)}</span>` : ''}</span>
         </div>
         ${pocketStackBar(p, scale, colorOf(memberId))}
         <div class="pkrow-sub">${sub.join(' · ')}</div>
@@ -798,6 +800,7 @@ export function memberPocketCardHtml(mk, memberId, opts) {
     .join('');
   const head = pk.isMe
     ? [
+      [tr('از پاکت‌های من کم شد'), fmtShort(t.charge)],
       [tr('مصرفِ من'), fmtShort(t.consumed)],
       [tr('از جیبِ خودم'), fmtShort(t.fromSelf)],
       [tr('از جیبِ دیگران'), fmtShort(t.fromOthers)],
@@ -805,6 +808,7 @@ export function memberPocketCardHtml(mk, memberId, opts) {
       [tr('از جیبِ من رفت'), fmtShort(t.fromPocket)],
     ]
     : [
+      [tr('از پاکتِ {n} کم شد', { n: esc(m.name) }), fmtShort(t.charge)],
       [tr('مصرفِ {n}', { n: esc(m.name) }), fmtShort(t.consumed)],
       [tr('از جیبِ خودش'), fmtShort(t.fromSelf)],
       [tr('از جیبِ دیگران'), fmtShort(t.fromOthers)],
@@ -813,7 +817,7 @@ export function memberPocketCardHtml(mk, memberId, opts) {
   const budget = budgetOf(mk);
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
-      <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}${infoTip(tr('هر پاکت سه تکه دارد: سهمی که از جیبِ خودم خوردم، سهمی که دیگران برایم دادند، و سهمی که من برای دیگران دادم. خطِ عمودی سقفِ پاکت است.'))}</h3>
+      <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}${infoTip(tr('عددِ هر پاکت آنچه از آن پاکت کم شده است: سهمِ مصرفِ خودم + سهمِ دیگران که از جیبِ خودم دادم. سه تکهٔ نمودار می‌گویند از کدام جیب آمده. خطِ عمودی سقفِ پاکت است.'))}</h3>
       <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
     </div>
     <div class="bullets" style="margin-bottom:8px">
@@ -957,7 +961,8 @@ export function familyMembersTableHtml(mk) {
       const me = m.id === myMemberId();
       return `<tr>
         <th style="color:${colorOf(m.id)}">${esc(m.name)}${me ? ' · ' + tr('من') : ''}</th>
-        <td><b>${fmtShort(t.consumed)}</b></td>
+        <td><b>${fmtShort(t.charge)}</b></td>
+        <td>${fmtShort(t.consumed)}</td>
         <td>${fmtShort(t.fromSelf)}</td>
         <td>${t.fromOthers ? `<span class="muted">${fmtShort(t.fromOthers)}</span>` : '·'}</td>
         <td>${t.paidForOthers ? `<span class="warn">${fmtShort(t.paidForOthers)}</span>` : '·'}</td>
@@ -969,9 +974,10 @@ export function familyMembersTableHtml(mk) {
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
       <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('خرجِ هر عضو')}</h3>
     </div>
-    <table class="memtab">
+    <div class="memtabwrap"><table class="memtab">
       <thead><tr>
         <th></th>
+        <th>${tr('از پاکت کم شد')}</th>
         <th>${tr('مصرف')}</th>
         <th>${tr('از جیبِ خودش')}</th>
         <th>${tr('از جیبِ دیگران')}</th>
@@ -979,7 +985,7 @@ export function familyMembersTableHtml(mk) {
         <th>${tr('از جیبِ او رفت')}</th>
       </tr></thead>
       <tbody>${rows}</tbody>
-    </table>
+    </table></div>
   </div>`;
 }
 
@@ -1009,6 +1015,7 @@ export function familyCardHtml(mk, selId) {
   // خرجِ شخصیِ بقیه در دفترِ خصوصیِ خودشان است و اینجا دیده نمی‌شود.
   const rows = rc.isMe
     ? [
+      [tr('از پاکت‌های من کم شد'), fmtShort(rc.charge)],
       [tr('مصرفِ من'), fmtShort(rc.consumed)],
       [tr('از جیبِ خودم'), fmtShort(rc.fromSelf)],
       [tr('از جیبِ دیگران'), fmtShort(rc.fromOthers)],
@@ -1017,6 +1024,7 @@ export function familyCardHtml(mk, selId) {
       [tr('سقفِ من'), fmtShort(rc.cap) + (pctTxt ? ' · ' + pctTxt : '')],
     ]
     : [
+      [tr('از پاکتِ {n} کم شد', { n: esc(m.name) }), fmtShort(rc.charge)],
       [tr('مصرفِ {n}', { n: esc(m.name) }), fmtShort(rc.consumed)],
       [tr('از جیبِ خودش'), fmtShort(rc.fromSelf)],
       [tr('از جیبِ دیگران'), fmtShort(rc.fromOthers)],

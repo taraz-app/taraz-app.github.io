@@ -38,6 +38,7 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - Installments paid this month and loan flows are shown separately.
 - **Family card**: per member — their own spending, how much of it came from their own pocket, how much the others paid for them, and how much they paid for the others. The family budget is a separate number from every personal budget; weights only decide who splits shared spending, they never split a budget. Income is reported on its own and never feeds the pocket ceilings.
 - **Packets are personal**: every member has their own four packets (needs, charity, investing, fun) — there is no separate “family packet”. Each packet splits the shared money three ways: **from my own pocket**, **from someone else’s pocket** (they paid for me) and **for the others** (I paid for them — the hidden cost). The bar chart shows those three parts side by side, with the ceiling as a marker.
+- **What a packet is charged**: a packet’s number is what was deducted from it — your own consumption **plus** the share of the others that you paid for. So spending 10 for your spouse still comes out of your own packet and eats into your ceiling, while the part somebody else paid for you is shown as theirs, not yours.
 - **Who paid and who spent are both recorded**: the payer comes from the account (or is picked in the form), the consumer is picked separately. So “I paid for my spouse” lands in *her* packet as a real entry and in *mine* as money that left my pocket — never as a neutral transfer.
 - **Family totals**: *goods* (every record once, full amount) next to *value* (goods plus the shares the others consumed) and *added value*. One toman split between two people is goods once and value twice — that gap is the point of the report, not a bug.
 
@@ -132,7 +133,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.47.0` (root) / `2.47.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.48.0` (root) / `2.48.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 
