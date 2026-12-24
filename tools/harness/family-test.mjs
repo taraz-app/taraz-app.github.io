@@ -170,11 +170,20 @@ check('در حالتِ شخصی گزینهٔ «بدون حساب» نیست', ![
 window.eval("txSharedToggle()");
 await app.wait(30);
 check('حالتِ مشترک روشن شد', sheetHtml().includes('سهم‌کنندگان'), sheetHtml().slice(0, 300));
-check('در حالتِ مشترک گزینهٔ «بدون حساب» هست', [...($('txAccount').options || [])].some((o) => o.value === ''), [...($('txAccount').options || [])].map((o) => o.value).join(','));
+check('با حسابِ مشترکِ فعال، «بدون حساب» نیست', ![...($('txAccount').options || [])].some((o) => o.value === ''), [...($('txAccount').options || [])].map((o) => o.value).join(','));
+// حسابِ مشترک را بایگانی کن ⇒ «بدون حساب» در حالتِ مشترک ممکن می‌شود
+st.accountById('a2').archived = true;
+st.save();
+forms.openTxForm(null, { full: true });
+await app.wait(50);
+window.eval("txSharedToggle()");
+await app.wait(30);
+check('بدونِ حسابِ مشترکِ فعال، «بدون حساب» هست', [...($('txAccount').options || [])].some((o) => o.value === ''), [...($('txAccount').options || [])].map((o) => o.value).join(','));
 // انتخابِ «بدون حساب»
 $('txAccount').value = '';
 $('txAccount').dispatchEvent(new window.Event('change', { bubbles: true }));
 await app.wait(20);
+check('در حالتِ مشترکِ بدونِ حساب، پرداخت‌کننده پرسیده می‌شود', !!$('txPayerPick'), sheetHtml().slice(0, 300));
 
 // ذخیرهٔ یک خرجِ مشترکِ بدونِ حساب از طریق فرم
 $('txAmount').value = '120000';
@@ -193,6 +202,10 @@ check('split ذخیره شد', !!(saved && Array.isArray(saved.split) && saved.s
 check('پرداخت‌کننده ذخیره شد', !!(saved && saved.payerId));
 check('بدونِ حساب ذخیره شد', !!(saved && !saved.accountId));
 check('سهم‌بندی با وزنِ واردشده درست است', saved && fam.splitShares(saved).map((x) => x.amount).join(',') === '60000,60000', saved && fam.splitShares(saved).map((x) => x.amount).join(','));
+check('برای پرداخت‌کننده اعلانِ «بدونِ حساب» ثبت شد', fam.familyNoticesFor(dad.id).some((n) => n.txId === saved.id), JSON.stringify(fam.familyNoticesFor(dad.id)));
+// حسابِ مشترک دوباره فعال شود
+st.accountById('a2').archived = false;
+st.save();
 
 // بدونِ سهم‌کننده، ذخیره نباید انجام شود
 forms.openTxForm(null, { full: true });
@@ -782,42 +795,88 @@ const leakPocket = EN_POCKET.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enU
 check('ترجمهٔ انگلیسیِ پاکت فارسی ندارد', leakPocket.length === 0, leakPocket.join(' | '));
 
 
-// ── ۳۰. فرمِ تراکنش: «پرداخت‌کننده» و «این خرج برای چه کسی بود؟» ─────────
+// ── ۳۰. فرمِ تراکنش: پرداخت‌کننده از روی حساب، بدونِ «برای چه کسی» ──────
 forms.openTxForm(null, { full: true });
 await app.wait(60);
-check('انتخابگرِ پرداخت‌کننده در فرم هست', !!$('txPayerPick'), sheetHtml().slice(0, 200));
-check('انتخابگرِ «برای چه کسی» در فرم هست', !!$('txForSel'), sheetHtml().slice(0, 200));
+check('انتخابگرِ «برای چه کسی» دیگر در فرم نیست', !$('txForSel'), sheetHtml().slice(0, 200));
 // حسابِ خودم را انتخاب کن ⇒ پرداخت‌کننده خودکار مالکِ حساب می‌شود
 $('txAccount').value = 'acc-me';
 $('txAccount').dispatchEvent(new window.Event('change', { bubbles: true }));
 await app.wait(30);
-check('پرداخت‌کننده، پیش‌فرض مالکِ حساب است', $('txPayerPick').value === me2.id, ($('txPayerPick') || {}).value);
-// مصرف‌کننده = همسرم
-$('txForSel').value = her2.id;
-$('txForSel').dispatchEvent(new window.Event('change', { bubbles: true }));
-await app.wait(20);
+check('با حسابِ صاحب‌دار، پرداخت‌کننده پرسیده نمی‌شود', !$('txPayerPick'), sheetHtml().slice(0, 400));
+check('خرجِ شخصی با حسابِ خودم: چیزی پرسیده/نشان داده نمی‌شود',
+  !sheetHtml().includes('پرداخت‌کننده'), sheetHtml().slice(0, 400));
 $('txAmount').value = '5000000';
-$('txNote').value = 'خرید برای همسرم';
+$('txNote').value = 'خریدِ خانه';
 const catBtnGift = window.document.querySelector('#txCats .chip');
 if (catBtnGift) catBtnGift.click();
 await app.wait(20);
 window.eval('saveTx()');
 await app.wait(80);
-const tGift = st.state.transactions.find((t) => t.note === 'خرید برای همسرم');
+const tGift = st.state.transactions.find((t) => t.note === 'خریدِ خانه');
 check('سند ذخیره شد', !!tGift, String(!!tGift));
 check('پرداخت‌کننده از روی حساب معلوم است', tGift && st.payerOf(tGift) === me2.id, tGift && st.payerOf(tGift));
-check('مصرف‌کننده ذخیره شد', tGift && tGift.forId === her2.id, tGift && tGift.forId);
-check('پولِ من، خرجِ او ⇒ در پاکتِ او می‌نشیند',
-  tGift && fam.memberPocket(M0, her2.id).total.consumed === 18000000,
+check('رکوردِ تازه «برای چه کسی» ندارد', tGift && !tGift.forId, tGift && tGift.forId);
+check('مصرفِ همسرم تغییر نکرد',
+  fam.memberPocket(M0, her2.id).total.consumed === 13000000,
   String(fam.memberPocket(M0, her2.id).total.consumed));
 
-// حالتِ مشترک: بلوکِ خانواده پرداخت‌کننده را نشان می‌دهد
+// حالتِ مشترک: وقتی حسابی هست، باز هم پرداخت‌کننده پرسیده نمی‌شود
 forms.openTxForm(null, { full: true });
 await app.wait(50);
 window.eval('txSharedToggle()');
 await app.wait(30);
-check('در حالتِ مشترک هم پرداخت‌کننده هست', !!$('txPayerPick'), sheetHtml().slice(0, 200));
+check('در حالتِ مشترک با حساب، پرداخت‌کننده پرسیده نمی‌شود', !$('txPayerPick'), sheetHtml().slice(0, 400));
+check('و پرداخت‌کننده از روی حساب نشان داده می‌شود',
+  sheetHtml().includes('پرداخت‌کننده'), sheetHtml().slice(0, 400));
 check('در حالتِ مشترک «برای چه کسی» نیست (سهم‌بندی خودش)', !$('txForSel'));
+window.eval('cancelTxForm()');
+await app.wait(30);
+
+// ── ۳۰ب. «بدون حساب» فقط در حالتِ مشترک، و پرداخت‌کننده پرسیده می‌شود ──
+forms.openTxForm(null, { full: true });
+await app.wait(50);
+window.eval('txSharedToggle()');
+await app.wait(30);
+// «بدون حساب» را انتخاب کن
+const selAcc = $('txAccount');
+selAcc.value = '';
+selAcc.dispatchEvent(new window.Event('change', { bubbles: true }));
+await app.wait(30);
+check('در حالتِ مشترکِ بدونِ حساب، پرداخت‌کننده پرسیده می‌شود', !!$('txPayerPick'), sheetHtml().slice(0, 400));
+check('و مقدارش از روی حسابِ قبلی/خودم است', ($('txPayerPick') || {}).value === me2.id, ($('txPayerPick') || {}).value);
+// پرداخت‌کننده = همسرم ⇒ برای او اعلان می‌رود
+$('txPayerPick').value = her2.id;
+$('txPayerPick').dispatchEvent(new window.Event('change', { bubbles: true }));
+await app.wait(20);
+$('txAmount').value = '7000000';
+$('txNote').value = 'خرجِ مشترکِ بدونِ حساب';
+const catBtnShared = window.document.querySelector('#txCats .chip');
+if (catBtnShared) catBtnShared.click();
+await app.wait(20);
+window.eval('saveTx()');
+await app.wait(80);
+const tNoAcc = st.state.transactions.find((t) => t.note === 'خرجِ مشترکِ بدونِ حساب');
+check('سندِ بدونِ حساب ذخیره شد', !!tNoAcc, String(!!tNoAcc));
+check('پرداخت‌کننده = همسرم', tNoAcc && st.payerOf(tNoAcc) === her2.id, tNoAcc && st.payerOf(tNoAcc));
+check('برای همسرم اعلانِ «بدونِ حساب» ثبت شد',
+  fam.familyNoticesFor(her2.id).some((n) => n.txId === tNoAcc.id),
+  JSON.stringify(fam.familyNoticesFor(her2.id)));
+fam.setMyMemberId(her2.id);
+check('کارتِ خانواده (از دیدِ همان عضو) اعلان را نشان می‌دهد',
+  fam.familyCardHtml(M0).includes('تراکنشِ مشترکِ بدونِ حساب'), fam.familyCardHtml(M0).slice(0, 400));
+fam.setMyMemberId(me2.id);
+// وصل کردنِ حساب ⇒ اعلان برداشته می‌شود
+fam.famDoAttach(tNoAcc.id, 'acc-her');
+check('بعد از وصل کردنِ حساب، اعلان رفت',
+  !fam.familyNoticesFor(her2.id).some((n) => n.txId === tNoAcc.id),
+  JSON.stringify(fam.familyNoticesFor(her2.id)));
+
+// «بدون حساب» در حالتِ شخصی نباید باشد
+forms.openTxForm(null, { full: true });
+await app.wait(50);
+const optNone = Array.from(($('txAccount') || { options: [] }).options || []).some((o) => o.value === '');
+check('در حالتِ شخصی «بدون حساب» نیست', !optNone, String(optNone));
 window.eval('cancelTxForm()');
 await app.wait(30);
 
@@ -833,6 +892,6 @@ window.eval('saveAccount()');
 await app.wait(80);
 check('مالکِ حساب ذخیره شد', st.accountById('acc-me').ownerId === her2.id, st.accountById('acc-me').ownerId);
 check('و خرجِ آن حساب، خرجِ او حساب می‌شود',
-  st.catSpent(M0, 'need', 'shared') === 10000000, String(st.catSpent(M0, 'need', 'shared')));
+  st.catSpent(M0, 'need', 'shared') === 17000000, String(st.catSpent(M0, 'need', 'shared')));
 
 R.done(app.problems);

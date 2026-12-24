@@ -221,6 +221,7 @@ export function defaultState() {
     reflect: {},
     customCurrencies: [],
     members: [],
+    familyNotices: [],
     updatedAt: 0,
     rev: 0,
   };

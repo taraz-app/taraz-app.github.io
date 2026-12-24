@@ -146,6 +146,29 @@ export function sharedShareIn(mk, memberId) {
 // بودجه فقط شخصی است: هرکس بودجه و پاکت‌های خودش را دارد.
 // (بودجهٔ خانواده و «پاکتِ خانواده» حذف شده‌اند.)
 
+// ── اعلان‌های خانواده ─────────────────────────────────────────────────────
+// مثلاً «این تراکنشِ مشترک به هیچ حسابی وصل نیست» ⇒ به همان عضو اطلاع می‌دهیم
+// تا حسابش را وصل کند. (همگام‌سازی کلِ وضعیت است، پس اعلان با وضعیت می‌رود.)
+export function addFamilyNotice(memberId, txId, amount, note) {
+  if (!memberId || !txId) return;
+  state.familyNotices = (state.familyNotices || []).filter((n) => n.txId !== txId);
+  state.familyNotices.push({ id: uid(), memberId, txId, amount: amount || 0, note: note || '', at: Date.now() });
+  save();
+}
+export function familyNoticesFor(memberId) {
+  if (!memberId) return [];
+  return (state.familyNotices || []).filter((n) => n.memberId === memberId);
+}
+export function removeFamilyNotice(txId) {
+  const before = (state.familyNotices || []).length;
+  state.familyNotices = (state.familyNotices || []).filter((n) => n.txId !== txId);
+  if (state.familyNotices.length !== before) save();
+}
+// آیا حسابِ مشترکِ فعال داریم؟ (اگر داریم، خرجِ مشترک باید از همان حساب برود)
+export function hasActiveSharedAccount() {
+  return activeAccounts().some((a) => a.scope === 'shared');
+}
+
 // ── گزارشِ پاکت‌ها برای یک عضو ───────────────────────────────────────────────
 // هر سند دو چهره دارد: «از کدام جیب» (پرداخت‌کننده) و «برای چه کسی» (مصرف‌کننده).
 // برای هر پاکت:
@@ -854,6 +877,7 @@ export function famAttachAccount(txId) {
 }
 
 export function famDoAttach(txId, acctId) {
+  removeFamilyNotice(txId);
   const t = (state.transactions || []).find((x) => x.id === txId);
   if (!t) return;
   const a = accountById(acctId);
@@ -925,6 +949,11 @@ export function familyCardHtml(mk) {
   }
   const me = myMemberId();
   const noAcc = sharedWithoutAccount(mk);
+  const notices = familyNoticesFor(me);
+  const noticeHtml = notices.length
+    ? `<div class="ins" style="margin-top:8px">${icon('alert')}<span>${tr('{n} تراکنشِ مشترکِ بدونِ حساب ثبت شده؛ حسابت را وصل کن.', { n: toFa(notices.length) })}</span>
+        <button type="button" class="btn sm" onclick="famOpenNoAccount('${mk}')">${tr('وصل کردن')}</button></div>`
+    : '';
   // اگر هنوز «من» تعیین نشده، یادآوریِ مهم
   const noMe = !me
     ? `<div class="hint" style="margin-top:8px;color:var(--orange)">${icon('info')} ${tr('هنوز نگفتی کدام‌یک از شما خودتی. روی «من کن» بزن تا خرجِ شخصی و گزارشِ درست را ببینی.')}</div>`
@@ -935,6 +964,7 @@ export function familyCardHtml(mk) {
       <button class="btn sm ghost" onclick="openMembersSheet()">${tr('اعضا')}</button>
     </div>
     ${noMe}
+    ${noticeHtml}
     ${ms.length > 1 ? (() => {
       const fv = familyValue(mk);
       return `<div class="famstats">

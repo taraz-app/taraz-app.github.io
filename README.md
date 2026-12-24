@@ -40,14 +40,14 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - **Everyone has only their own pockets**: on each device the pocket card belongs to that device’s “me”; another member’s pockets are never shown there.
 - **Packets are personal**: every member has their own four packets (needs, charity, investing, fun) — there is no separate “family packet”. Each packet splits the shared money three ways: **from my own pocket**, **from someone else’s pocket** (they paid for me) and **for the others** (I paid for them — the hidden cost). The bar chart shows those three parts side by side, with the ceiling as a marker.
 - **What a packet is charged**: a packet’s number is what was deducted from it — your own consumption **plus** the share of the others that you paid for. So spending 10 for your spouse still comes out of your own packet and eats into your ceiling, while the part somebody else paid for you is shown as theirs, not yours.
-- **Who paid and who spent are both recorded**: the payer comes from the account (or is picked in the form), the consumer is picked separately. So “I paid for my spouse” lands in *her* packet as a real entry and in *mine* as money that left my pocket — never as a neutral transfer.
+- **The payer comes from the account, the consumers come from the weights**: money leaves the pocket of the owner of the account you picked — it is never asked. Who consumed the expense is not asked either: in a shared expense the **member weights** decide who consumed how much (weight 0 = didn’t consume at all). So “I paid for my spouse” lands in *her* packet as a real entry and in *mine* as money that left my pocket — never as a neutral transfer.
 - **Family totals**: *goods* (every record once, full amount) next to *value* (goods plus the shares the others consumed) and *added value*. One toman split between two people is goods once and value twice — that gap is the point of the report, not a bug.
 
 ### Family & shared spending
 - **Members** with a weight each (default 1): the weight decides how a shared expense is split between people, and can be changed at any time without rewriting history (a stored share never changes). The weight is a *relative* number, not a percentage — 2 means twice as much as 1, and the form shows the resulting percentage live as you type.
 - **You are one of the members**: the app asks which member owns this device (“this is me”). Nobody is auto-selected, so adding your spouse first can’t accidentally make them you. Personal spending and the personal budget belong to that member only — for the others you see just their share of the shared spending, since the rest lives in their own private file.
-- **The shared tag is independent of the account**: a shared expense can sit on the payer’s personal account, on a truly shared account, or on **no account at all** — the latter is labelled “without an account” and can later be linked to any account. Linking only fixes the money side; the split, the payer, the pocket and the percentages stay exactly as they were.
-- **The payer is not necessarily the consumer**: who paid is recorded separately from who shares the cost.
+- **The shared tag is independent of the account**: a shared expense can sit on the payer’s personal account, on a truly shared account, or on **no account at all** — but “no account” is only offered when there is no active shared account. In that case you are asked who paid and **that person gets notified** that the transaction isn’t linked to an account yet. It is labelled “without an account” and can later be linked to any account; linking only fixes the money side — the split, the payer, the pocket and the percentages stay exactly as they were.
+- **The payer is not necessarily the consumer**: who paid (from the account) is recorded separately from who shares the cost (the weights).
 - **Installments can be shared too**: the installment-plan form has a “these installments are shared” switch. Turning it on tags every installment of that plan (and its down payment) exactly like any other shared expense and splits them by the same member weights — the live percentage is shown and the payer is picked separately. Each installment keeps the tag as it gets paid or unpaid. **The loan principal is income and is never shared** — only the installments and the down payment are shared spending.
 - **Accounts can be shared with the family** (any number of them at once). Showing the *balance* to the others is a separate, independent choice of the account owner. Before anything changes, a preview spells out what happens to the account, the history, the access, the balance and the reports — and no historical share is ever deleted.
 - **A shared view of the history**: filter transactions by “shared (family)” or “personal (mine)”.
@@ -134,7 +134,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.53.0` (root) / `2.53.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.54.0` (root) / `2.54.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

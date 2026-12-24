@@ -38,7 +38,7 @@ import {
 import { t as tr } from './i18n.js';
 import { titleChipsHtml, subChipsHtml, lookupTitle, learnTitle, subsFor, subLabel, subTotals } from './subs.js';
 import { pickSub } from './subsui.js';
-import { members, hasFamily, memberById, myMemberId, memberName, colorOf, splitOf, splitShares, shareOf, isShared } from './family.js';
+import { members, hasFamily, memberById, myMemberId, memberName, colorOf, splitOf, splitShares, shareOf, isShared, hasActiveSharedAccount, addFamilyNotice } from './family.js';
 import { accountOwnerId, payerOf } from './state.js';
 
 const LAST_ACCT_KEY = 'capital_last_account';
@@ -132,7 +132,7 @@ let txSubSuggested = false;
 let txShared = false;
 let txSplit = [];
 let txPayer = '';
-let txFor = '';
+
 // برچسب‌های تفریح: 'social' (با دیگران) · 'play' (بازی: خودت بازیگر بودی)
 let txTags = [];
 export const FUN_TAGS = [
@@ -290,7 +290,6 @@ export function openTxForm(tx, opts) {
   txShared = !!(tx && tx.shared);
   txSplit = tx && Array.isArray(tx.split) ? tx.split.map((x) => ({ id: x.id, w: Number(x.w) || 0 })) : [];
   txPayer = (tx && tx.payerId) || '';
-  txFor = (tx && tx.forId) || '';
 
   const selectedAccountId = tx ? tx.accountId : pre.accountId || lastAccountId();
   const selectedAccount = accountById(selectedAccountId);
@@ -407,8 +406,8 @@ function txAccountPickerHtml(selected) {
   return apickHtml({
     id: 'txAccount',
     selected: selected || '',
-    // «بدون حساب» فقط در حالتِ مشترک: خرجِ مشترک می‌تواند هنوز به هیچ حسابی وصل نباشد
-    allowNone: txShared,
+    // «بدون حساب» فقط در حالتِ مشترک، آن هم فقط وقتی حسابِ مشترکِ فعال نداریم
+    allowNone: txShared && !hasActiveSharedAccount(),
     noneLabel: tr('بدون حساب'),
     onchange: 'txAccountChanged()',
   });
@@ -435,25 +434,28 @@ function txSharedBlockHtml() {
   <div class="small muted">${tr('از حساب: {a}', { a: acc ? esc(acc.name) : tr('بدون حساب') })}</div>`;
 }
 
-// بلوکِ کاملِ «این خرج برای خانواده»: از کدام جیب، و برای چه کسی
+// بلوکِ کاملِ «این خرج برای خانواده».
+// پرداخت‌کننده از روی حسابِ انتخابی معلوم می‌شود (صاحبِ حساب)؛ فقط وقتی
+// هیچ حسابی نیست (خرجِ مشترکِ بدونِ حساب) پرسیده می‌شود که چه کسی پرداخت کرده.
 function txFamilyBlockHtml() {
   if (!hasFamily()) return '';
   const acc = accountById((document.getElementById('txAccount') || {}).value);
-  const payer = txPayer || '';
-  const forWho = txFor || payer;
+  const owner = acc ? accountOwnerId(acc) : '';
+  const payer = owner || txPayer || myMemberId() || '';
   const shared = txSharedBlockHtml();
+  if (!txShared) {
+    // خرجِ شخصی: فقط وقتی پرداخت‌کننده کسِ دیگری است، یادآوری می‌کنیم
+    if (!payer || payer === myMemberId()) return '';
+    return `<div class="small muted" style="margin:-6px 0 12px">${tr('پرداخت‌کننده: {n}', { n: esc(memberName(payer)) })}</div>`;
+  }
+  const askPayer = !acc;
   return `<div class="card" style="padding:12px">
     <div style="font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:6px">${icon('user')} ${tr('این خرج برای خانواده')}</div>
     ${txShared ? `<div style="margin-bottom:10px">${shared}</div>` : ''}
-    <div class="field"><label>${tr('پرداخت‌کننده')} ${infoTip(tr('پول از کدام جیب بیرون می‌رود. اگر خودت پرداخت کردی، خودت را انتخاب کن.'))}</label>
+    ${askPayer ? `<div class="field" style="margin-bottom:0"><label>${tr('پرداخت‌کننده')}</label>
       <select class="input" id="txPayerPick" onchange="txPayerPickChanged()">${txMemberOptions(payer)}</select>
-    </div>
-    ${txShared ? '' : `<div class="field" style="margin-bottom:0"><label>${tr('این خرج برای چه کسی بود؟')} ${infoTip(tr('اگر برای خودت است، همان را انتخاب کن؛ اگر برای کسِ دیگری از جیبِ خودت خریدی، اسمِ او را انتخاب کن تا در پاکتِ خودش بنشیند.'))}</label>
-      <select class="input" id="txForSel" onchange="txForChanged()">${txMemberOptions(forWho)}</select>
-    </div>`}
-    <div class="small muted" style="margin-top:8px">${txShared
-      ? tr('پرداخت‌کننده: {n}', { n: payer ? esc(memberName(payer)) : tr('—') })
-      : tr('پول از جیبِ {p} می‌رود و خرجِ {f} می‌شود.', { p: esc(payer ? memberName(payer) : '—'), f: esc(forWho ? memberName(forWho) : '—') })}</div>
+      <div class="hint">${tr('این خرج به هیچ حسابی وصل نیست؛ بگو چه کسی پرداخت کرده تا خودش مطلع شود و حسابش را وصل کند.')}</div>
+    </div>` : `<div class="small muted">${tr('پرداخت‌کننده: {n}', { n: esc(payer ? memberName(payer) : tr('—')) })}</div>`}
     ${acc ? `<div class="small muted">${tr('از حساب: {a}', { a: esc(acc.name) })}</div>` : ''}
   </div>`;
 }
@@ -468,8 +470,16 @@ export function txSharedToggle() {
   if (txShared) {
     if (!txSplit.length) txSplit = members().map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
     if (!txPayer) txPayer = myMemberId() || (members()[0] || {}).id || '';
-  } else if (!txFor) {
-    txFor = txPayer;
+  } else {
+    // مشترک خاموش شد: اگر «بدون حساب» مانده بود، یک حسابِ شخصی بردار
+    const sel = document.getElementById('txAccount');
+    if (sel && !sel.value) {
+      const alt = activeAccounts().filter((a) => a.scope !== 'shared')[0];
+      if (alt) {
+        sel.value = alt.id;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    }
   }
   txPaintShared();
 }
@@ -481,28 +491,18 @@ export function txAccountChanged() {
   if (a && a.scope === 'shared' && !txShared) {
     toast(tr('این حساب مشترک است. اگر این خرج مالِ خانواده بود، «مشترک» را بزن.'));
   }
-  // پرداخت‌کننده، پیش‌فرض: مالکِ حساب
+  // پرداخت‌کننده از روی حسابِ انتخابی معلوم می‌شود: صاحبِ حساب
   const owner = accountOwnerId(a);
-  if (owner) {
-    txPayer = owner;
-    if (!txFor) txFor = owner;
-  } else if (!txPayer) {
-    txPayer = myMemberId() || (members()[0] || {}).id || '';
-  }
+  if (owner) txPayer = owner;
+  else if (!txPayer) txPayer = myMemberId() || (members()[0] || {}).id || '';
   syncTxAmountLabel();
   txPaintShared();
 }
 
-// تغییرِ پرداخت‌کننده یا مصرف‌کننده در فرمِ تراکنش
+// تغییرِ پرداخت‌کننده در فرمِ تراکنش (فقط در حالتِ «بدون حساب» پرسیده می‌شود)
 export function txPayerPickChanged() {
   const el = document.getElementById('txPayerPick');
   if (el) txPayer = el.value || '';
-  if (!txFor) txFor = txPayer;
-  txPaintShared();
-}
-export function txForChanged() {
-  const el = document.getElementById('txForSel');
-  if (el) txFor = el.value || '';
   txPaintShared();
 }
 
@@ -1809,18 +1809,16 @@ export function saveTx() {
     shared: txShared ? true : false,
     split: txShared ? txSplit.filter((x) => x.w > 0) : [],
     payerId: (() => {
-      // فقط وقتی ذخیره می‌شود که با مالکِ حساب فرق کند؛ وگرنه از خودِ حساب
-      // معلوم می‌شود (و اگر «من» عوض شود، همراهِ خودش عوض می‌شود)
+      // پرداخت‌کننده از روی حسابِ انتخابی معلوم می‌شود (صاحبِ حساب)؛ فقط
+      // وقتی ذخیره می‌شود که با مالکِ حساب فرق کند — وگرنه از خودِ حساب فهمیده
+      // می‌شود (و اگر «من» عوض شود، همراهِ خودش عوض می‌شود)
       const owner = accountOwnerId(accountById(accountId));
-      const p = txPayer || owner || myMemberId();
+      const p = owner || txPayer || myMemberId();
       return owner && p === owner ? '' : p;
     })(),
-    forId: txShared ? '' : (() => {
-      const owner = accountOwnerId(accountById(accountId));
-      const p = txPayer || owner || myMemberId();
-      const f = txFor || p;
-      return f === p ? '' : f;
-    })(),
+    // «برای چه کسی» دیگر پرسیده نمی‌شود ⇒ رکوردهای تازه forId ندارند.
+    // رکوردهای قدیمی (که forId داشتند) همان‌طور که هستند حفظ می‌شوند.
+    forId: prevTx && prevTx.forId ? prevTx.forId : '',
     sub: type === 'out' && !invoice ? txSub || '' : '',
     tags: type === 'out' && !invoice && cat === 'fun' ? txTags.slice() : [],
     reflect,
@@ -1833,6 +1831,7 @@ export function saveTx() {
     unit,
   };
 
+  let savedTx = null;
   if (editingTxId) {
     const t = state.transactions.find((x) => x.id === editingTxId);
     if (!t || isTransfer(t)) {
@@ -1840,11 +1839,17 @@ export function saveTx() {
       return;
     }
     Object.assign(t, payload);
+    savedTx = t;
     toast(tr('ویرایش شد'));
   } else {
-    state.transactions.push(Object.assign({ id: uid() }, payload));
+    savedTx = Object.assign({ id: uid() }, payload);
+    state.transactions.push(savedTx);
     toast(invoice ? (tr('فاکتور ثبت شد') + ' ✓') : (tr('ثبت شد') + ' ✓'));
   celebrate();
+  }
+  // خرجِ مشترکِ بدونِ حساب ⇒ به همان عضو اطلاع می‌دهیم تا حسابش را وصل کند
+  if (savedTx && savedTx.shared && !savedTx.accountId && savedTx.payerId) {
+    addFamilyNotice(savedTx.payerId, savedTx.id, savedTx.amount, savedTx.note || '');
   }
   haptic(10);
   save();

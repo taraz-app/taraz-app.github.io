@@ -221,7 +221,7 @@ import {
   qaSave,
   txSharedToggle, txAccountChanged, txPaintShared, txOpenSplitSheet, txCloseSplitSheet,
   txSplitSet, txSplitEqual, txSplitMine, txPayerChanged,
-  txPayerPickChanged, txForChanged, acctOwnerHint,
+  txPayerPickChanged, acctOwnerHint,
   acctScopeChanged, acctShowBalToggle,
 } from './forms.js';
 import {
@@ -232,7 +232,7 @@ import {
   planSharedToggle, paintPlanShared, plOpenSplitSheet, plCloseSplitSheet,
   plSplitSet, plSplitEqual, plSplitMine, plPayerChanged,
   memberPocket, memberPocketCardHtml, memberCeiling, familyFlow,
-  familyValue, familyMembersTableHtml,
+  familyValue, familyMembersTableHtml, familyNoticesFor, removeFamilyNotice,
 } from './family.js';
 
 setRender(() => {
@@ -506,7 +506,6 @@ Object.assign(window, {
   txSplitMine,
   txPayerChanged,
   txPayerPickChanged,
-  txForChanged,
   acctOwnerHint,
   acctScopeChanged,
   acctShowBalToggle,
@@ -525,6 +524,8 @@ Object.assign(window, {
   familyFlow,
   familyValue,
   familyMembersTableHtml,
+  familyNoticesFor,
+  removeFamilyNotice,
   famAttachAccount,
   famDoAttach,
   famShareToggle,
