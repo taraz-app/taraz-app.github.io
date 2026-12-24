@@ -250,11 +250,11 @@ const rend = await import('file://' + REPO + '/js/render.js');
 rend.renderReport();
 await app.wait(40);
 const rep = ($('reportContent') || {}).innerHTML || '';
-check('کارتِ خانواده در گزارش هست', rep.includes('از جیبِ من رفت'), rep.slice(0, 200));
-check('کارتِ خانواده، مصرفِ من را نشان می‌دهد', rep.includes('مصرفِ من'));
+check('کارتِ خانواده در گزارش هست', rep.includes('افزوده'), rep.slice(0, 200));
+check('گزارش، مصرفِ من را نشان می‌دهد', rep.includes('مصرفِ من'));
 // وقتی «من» بابلت است، انتخابِ پیش‌فرضِ گزارش همان است
 fam.famSelect(dad.id);
-check('کارتِ خانواده، بودجهٔ خانواده را نشان می‌دهد', rep.includes('بودجهٔ خانواده'));
+check('کارتِ «پول خانواده کجا رفت» حذف شد', !rep.includes('پولِ خانواده کجا رفت'), rep.slice(0, 300));
 check('پاکت‌های خانواده حذف شده‌اند', !rep.includes('پاکت‌های خانواده'), rep.slice(0, 300));
 check('پاکت‌های شخصیِ من هست', rep.includes('پاکت‌های من'), rep.slice(0, 300));
 check('نمودارِ سه‌تکهٔ پاکت‌ها هست', rep.includes('pstack'), rep.slice(0, 300));
@@ -421,14 +421,15 @@ check('سقفِ عضوِ دیگر فقط سهمِ بودجهٔ خانواده ا
 // ── ۲۲. کارتِ گزارش: برچسب‌ها برای «من» و دیگری فرق دارد ───────────────
 fam.famSelect(nd.id);   // ندا = «من»ِ این دستگاه
 let card = fam.familyCardHtml(MK);
-check('کارت برای «من» می‌گوید «مصرفِ من»', card.includes('مصرفِ من'), card.slice(0, 300));
-check('کارت برای «من» می‌گوید «از جیبِ من رفت»', card.includes('از جیبِ من رفت'), card.slice(0, 300));
-check('کارت برای «من» می‌گوید «برای دیگران از جیبِ من»', card.includes('برای دیگران از جیبِ من'));
+check('کارتِ خانواده، سه‌تاییِ کالا/فایده/افزوده دارد',
+  card.includes('کالا') && card.includes('فایده') && card.includes('افزوده'), card.slice(0, 400));
+check('کارتِ خانواده سطرِ توضیحی ندارد',
+  !card.includes('سقفِ من') && !card.includes('هزینهٔ پنهان') && !card.includes('از جیبِ من رفت'), card.slice(0, 500));
+check('کارتِ خانواده، «من» را «خودم» می‌نویسد', card.includes('خودم'), card.slice(0, 500));
 fam.famSelect(nm.id);
 card = fam.familyCardHtml(MK);
-check('کارت برای دیگری، خرج شخصی نشان نمی‌دهد', !card.includes('خرجِ شخصیِ من'), card.slice(0, 400));
-check('کارت برای دیگری، «از جیبِ دیگران» را نشان می‌دهد', card.includes('از جیبِ دیگران'), card.slice(0, 400));
-check('کارت برای دیگری، توضیحِ دفترِ خصوصی می‌دهد', /دفترِ خصوصیِ خودش/.test(card), card.slice(0, 500));
+check('کارت برای دیگری هم سه‌تایی دارد', card.includes('افزوده'), card.slice(0, 400));
+check('چیپِ «من» «خودم» است، نه «اسم · من»', />خودم</.test(card) && !/>[^<]*· من</.test(card), card.slice(0, 600));
 
 // ── ۲۳. هشدارِ «هنوز نگفتی کدام‌یک خودتی» ────────────────────────────────
 fam.setMyMemberId('');
@@ -730,8 +731,12 @@ check('کارت، سه تکهٔ نمودار را دارد', pktCard.includes('s
 check('کارت، «از جیبِ دیگران» را نشان می‌دهد', pktCard.includes('از جیبِ دیگران'));
 const cardHer = fam.memberPocketCardHtml(M0, her2.id);
 check('کارتِ همسرم عنوانِ خودش را دارد', cardHer.includes('پاکت‌های همسرم'), cardHer.slice(0, 200));
-check('ماتریسِ جریان ساخته می‌شود', fam.familyFlowHtml(M0).includes('پولِ خانواده کجا رفت'));
 check('جدولِ اعضا ساخته می‌شود', fam.familyMembersTableHtml(M0).includes('خرجِ هر عضو'));
+check('جدولِ اعضا ستونِ «از جیبِ او رفت» ندارد', !fam.familyMembersTableHtml(M0).includes('از جیبِ او رفت'));
+check('جدولِ اعضا «خودم» می‌نویسد', fam.familyMembersTableHtml(M0).includes('خودم'));
+check('کارتِ پاکت‌ها سطرِ «از پاکت‌های من کم شد» ندارد', !pktCard.includes('از پاکت‌های من کم شد'));
+check('کارتِ پاکت‌ها سطرِ «از جیبِ من رفت» ندارد', !pktCard.includes('از جیبِ من رفت'));
+check('سطرِ پاکت، گزارشِ همان پاکت را باز می‌کند', /openCatReport\('need'/.test(pktCard), pktCard.slice(0, 400));
 
 // ── ۲۸. «پرداخت کردم برای او»: پول از جیبِ من، خرجِ همسرم ────────────────
 st.state.transactions.push({

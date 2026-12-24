@@ -1219,3 +1219,12 @@ body.locked #fabMenu{display:none}
 
 .memtabwrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .memtab td,.memtab th{white-space:nowrap}
+
+/* سه‌تاییِ خانواده (کالا / فایده / افزوده) — نباید از صفحه بیرون بزند */
+.famstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-2);margin-top:var(--sp-2)}
+.famstats .stat{min-width:0;padding:var(--sp-2)}
+.famstats .lbl{font-size:var(--fs-xs);line-height:1.35;white-space:normal;overflow-wrap:break-word}
+.famstats .val{font-size:var(--fs-md);white-space:normal;overflow-wrap:break-word}
+/* سطرِ پاکت مثلِ دکمه است (باز کردنِ گزارشِ پاکت) */
+button.pkrow{width:100%;text-align:start;background:transparent;border:0;padding:0;margin:0;color:inherit;font:inherit;cursor:pointer;display:block}
+button.pkrow:active{opacity:.7}

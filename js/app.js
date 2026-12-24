@@ -231,7 +231,7 @@ import {
   accountSharePreview, famWeightChanged, famFormIsMeToggle, famChangeMe,
   planSharedToggle, paintPlanShared, plOpenSplitSheet, plCloseSplitSheet,
   plSplitSet, plSplitEqual, plSplitMine, plPayerChanged,
-  memberPocket, memberPocketCardHtml, memberCeiling, familyFlow, familyFlowHtml,
+  memberPocket, memberPocketCardHtml, memberCeiling, familyFlow,
   familyValue, familyMembersTableHtml,
 } from './family.js';
 
@@ -524,7 +524,6 @@ Object.assign(window, {
   memberPocketCardHtml,
   memberCeiling,
   familyFlow,
-  familyFlowHtml,
   familyValue,
   familyMembersTableHtml,
   famAttachAccount,
