@@ -738,12 +738,16 @@ check('کارتِ پاکت‌ها سطرِ «از پاکت‌های من کم ش
 check('کارتِ پاکت‌ها سطرِ «از جیبِ من رفت» ندارد', !pktCard.includes('از جیبِ من رفت'));
 check('سطرِ پاکت، گزارشِ همان پاکت را باز می‌کند', /openCatReport\('need'/.test(pktCard), pktCard.slice(0, 400));
 check('کارتِ پاکت‌ها تایل ندارد', !pktCard.includes('info-btn'), pktCard.slice(0, 400));
+check('کارتِ پاکت‌ها سطرهای خلاصه ندارد', !pktCard.includes('class="bl"'), pktCard.slice(0, 400));
 check('بدونِ بودجه، خطِ سقف نیست', !pktCard.includes('ps-tick'), pktCard.slice(0, 600));
 // با بودجه: خطِ عمودیِ سقف + راهنمای «سقفِ پاکت»
 st.state.budgets[M0] = { amount: 20000000, family: 10000000, updatedAt: 1 };
 st.save();
 const pktCardCap = fam.memberPocketCardHtml(M0, me2.id);
 check('با بودجه، خطِ سقف هست', pktCardCap.includes('ps-tick'), pktCardCap.slice(0, 600));
+// در فارسی میله از راست پر می‌شود ⇒ خطِ سقف هم باید از همان لبه باشد
+check('خطِ سقف با لبهٔ درست (inset-inline-start)', pktCardCap.includes('inset-inline-start:'), pktCardCap.slice(0, 900));
+check('خطِ سقف از چپ حساب نشده', !/ps-tick[^>]*style="left:/.test(pktCardCap), pktCardCap.slice(0, 900));
 check('راهنمای نمودار، «سقفِ پاکت» را دارد', pktCardCap.includes('سقفِ پاکت'), pktCardCap.slice(0, 800));
 st.state.budgets[M0] = { amount: 0, family: 0, updatedAt: 1 };
 st.save();

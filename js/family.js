@@ -762,7 +762,9 @@ function pocketStackBar(p, scale, mc) {
   if (p.fromSelf > 0) parts.push(`<div class="ps s-self" style="width:${w(p.fromSelf).toFixed(2)}%"></div>`);
   if (p.fromOthers > 0) parts.push(`<div class="ps s-oth" style="width:${w(p.fromOthers).toFixed(2)}%"></div>`);
   if (p.paidForOthers > 0) parts.push(`<div class="ps s-for" style="width:${w(p.paidForOthers).toFixed(2)}%"></div>`);
-  const tick = p.ceiling > 0 ? `<div class="ps-tick" style="left:${w(p.ceiling).toFixed(2)}%"></div>` : '';
+  // میله در فارسی از راست پر می‌شود و در انگلیسی از چپ ⇒ جای خطِ سقف باید
+  // از همان لبه باشد (inset-inline-start خودکار با زبان هماهنگ می‌شود)
+  const tick = p.ceiling > 0 ? `<div class="ps-tick" style="inset-inline-start:${w(p.ceiling).toFixed(2)}%"></div>` : '';
   return `<div class="pstack" style="--mc:${mc}">${parts.join('')}${tick}</div>`;
 }
 
@@ -770,7 +772,6 @@ export function memberPocketCardHtml(mk, memberId, opts) {
   const m = memberById(memberId);
   if (!m) return '';
   const pk = memberPocket(mk, memberId);
-  const t = pk.total;
   const cats = CATS.filter((c) => !c.loan);
   const rows = cats
     .map((c) => ({ c, p: pk.packets[c.id] }))
@@ -783,8 +784,10 @@ export function memberPocketCardHtml(mk, memberId, opts) {
       const over = c.target > 0 && p.ceiling > 0 && p.charge > p.ceiling;
       const left = p.ceiling > 0 ? Math.max(0, p.ceiling - p.charge) : 0;
       const sub = [];
-      if (p.consumed !== p.charge) sub.push(`<span>${tr('مصرفِ من')} <b>${fmtShort(p.consumed)}</b></span>`);
-      sub.push(`<span class="muted">${tr('از جیبِ خودم')} <b>${fmtShort(p.fromSelf)}</b></span>`);
+      const lblConsume = pk.isMe ? tr('مصرفِ من') : tr('مصرفِ {n}', { n: esc(m.name) });
+      const lblSelf = pk.isMe ? tr('از جیبِ خودم') : tr('از جیبِ خودش');
+      if (p.consumed !== p.charge) sub.push(`<span>${lblConsume} <b>${fmtShort(p.consumed)}</b></span>`);
+      sub.push(`<span class="muted">${lblSelf} <b>${fmtShort(p.fromSelf)}</b></span>`);
       if (p.fromOthers > 0) sub.push(`<span class="muted">${tr('از جیبِ دیگران')} <b>${fmtShort(p.fromOthers)}</b></span>`);
       if (p.paidForOthers > 0) sub.push(`<span class="warn">${tr('برای دیگران')} <b>${fmtShort(p.paidForOthers)}</b></span>`);
       return `<button type="button" class="pkrow ${over ? 'over' : ''}" onclick="openCatReport('${c.id}','${mk}')">
@@ -798,28 +801,12 @@ export function memberPocketCardHtml(mk, memberId, opts) {
       </button>`;
     })
     .join('');
-  const head = pk.isMe
-    ? [
-      [tr('مصرفِ من'), fmtShort(t.consumed)],
-      [tr('از جیبِ خودم'), fmtShort(t.fromSelf)],
-      [tr('از جیبِ دیگران'), fmtShort(t.fromOthers)],
-      [tr('برای دیگران از جیبِ من'), fmtShort(t.paidForOthers)],
-    ]
-    : [
-      [tr('مصرفِ {n}', { n: esc(m.name) }), fmtShort(t.consumed)],
-      [tr('از جیبِ خودش'), fmtShort(t.fromSelf)],
-      [tr('از جیبِ دیگران'), fmtShort(t.fromOthers)],
-      [tr('برای دیگران از جیبِ او'), fmtShort(t.paidForOthers)],
-    ];
   const budget = budgetOf(mk);
   const hasCap = rows.some((r) => r.p.ceiling > 0);
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
       <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}</h3>
       <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
-    </div>
-    <div class="bullets" style="margin-bottom:8px">
-      ${head.map((r) => `<div class="bl"><span>${esc(r[0])}</span><b>${esc(r[1])}</b></div>`).join('')}
     </div>
     <div class="pklegend" style="--mc:${colorOf(memberId)}">
       <span><i class="sw s-self"></i>${tr('از جیبِ خودم')}</span>
