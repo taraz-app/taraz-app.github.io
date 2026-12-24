@@ -39,7 +39,7 @@ import {
   institutionOf, baseCur, currencyInfo, curName, setTargetMonth,
   isRefundTx, isReversed, refundedInTxUnit } from './state.js';
 import { reflectRow } from './reflect.js';
-import { isShared, memberName, splitShares, shareOf, members, myMemberId, colorOf, hasFamily, familyCardHtml, memberPocketCardHtml, familyMembersTableHtml, currentReportMember, famSelect, famOpenNoAccount, realCost } from './family.js';
+import { isShared, memberName, splitShares, shareOf, members, myMemberId, colorOf, hasFamily, familyCardHtml, memberPocketCardHtml, familyMembersTableHtml, famOpenNoAccount, realCost } from './family.js';
 import { cardHtml, bankOf, curIconHtml, exchangeOf, exchangeIconHtml } from './cards.js';
 
 export let txMonth = curMonthKey();
@@ -557,19 +557,17 @@ export function renderReport() {
 
   html += lightsHtml(mk);
 
-  // کارتِ خانواده: هزینهٔ واقعیِ من، سهمِ مشترک و بودجهٔ خانواده
+  // کارتِ خانواده: کالا/فایده/افزوده و خرجِ مشترک
   const famCard = familyCardHtml(mk);
   if (famCard) html += famCard;
   const memTable = familyMembersTableHtml(mk);
   if (memTable) html += memTable;
 
-  // پاکت‌ها: مصرفِ من، از جیبِ خودم، از جیبِ دیگران، و پولی که برای دیگران دادم
-  // (با انتخابِ عضو در کارتِ خانواده، پاکت‌های همان عضو نشان داده می‌شود)
+  // پاکت‌ها: فقط پاکت‌های خودم (هرکس روی دستگاهِ خودش پاکت‌های خودش را دارد)
   const meId = myMemberId();
-  const selId = currentReportMember() || meId;
   const pktExtra = `${clarityStrip(mk)}${reflectRow(mk)}`;
-  if (selId) {
-    const pktCard = memberPocketCardHtml(mk, selId, { extra: pktExtra });
+  if (meId) {
+    const pktCard = memberPocketCardHtml(mk, meId, { extra: pktExtra });
     if (pktCard) html += pktCard;
   } else {
     html += `<div class="card">

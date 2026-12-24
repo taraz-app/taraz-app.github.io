@@ -36,7 +36,8 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - Monthly verdict (“on plan”, “slightly off plan”, “X went over its share”) computed from how far actual spending drifts from the pocket targets.
 - Bullet chart per pocket: light bar = share of budget, dark bar = actual, red segment past the target line.
 - Installments paid this month and loan flows are shown separately.
-- **Family card**: per member — their own spending, how much of it came from their own pocket, how much the others paid for them, and how much they paid for the others. The family budget is a separate number from every personal budget; weights only decide who splits shared spending, they never split a budget. Income is reported on its own and never feeds the pocket ceilings.
+- **Family card**: per member — their own spending, how much of it came from their own pocket, how much the others paid for them, and how much they paid for the others. The budget is personal only: the “family budget” and the “family packet” are gone. Weights only decide who splits shared spending. Income is reported on its own and never feeds the pocket ceilings.
+- **Everyone has only their own pockets**: on each device the pocket card belongs to that device’s “me”; another member’s pockets are never shown there.
 - **Packets are personal**: every member has their own four packets (needs, charity, investing, fun) — there is no separate “family packet”. Each packet splits the shared money three ways: **from my own pocket**, **from someone else’s pocket** (they paid for me) and **for the others** (I paid for them — the hidden cost). The bar chart shows those three parts side by side, with the ceiling as a marker.
 - **What a packet is charged**: a packet’s number is what was deducted from it — your own consumption **plus** the share of the others that you paid for. So spending 10 for your spouse still comes out of your own packet and eats into your ceiling, while the part somebody else paid for you is shown as theirs, not yours.
 - **Who paid and who spent are both recorded**: the payer comes from the account (or is picked in the form), the consumer is picked separately. So “I paid for my spouse” lands in *her* packet as a real entry and in *mine* as money that left my pocket — never as a neutral transfer.
@@ -125,7 +126,7 @@ python3 -m http.server 8080
 - `transactions[]` — `{id,type:'out'|'in'|'transferOut'|'transferIn',cat,amount,accountId,dateISO,note,lines?,debtId?,planId?, shared?, split?:[{id,w}], payerId?}`
 - `accounts[]` — `{…, scope:'private'|'shared', showBalance?}`
 - `members[]` — `{id,name,weight}`
-- `investments[]`, `budgets{ 'yyyy/mm': {amount, family?} }`, `rates{ cur: rate }`
+- `investments[]`, `budgets{ 'yyyy/mm': {amount} }`, `rates{ cur: rate }`
 - `debts[]` — `{…, currency, payments:[{id,amount,dateISO,accountId,txId}]}`
 - `installments[]` — `{kind:'loan'|'purchase', mode, rows:[{dueISO,amount,interest,penalty,paidISO,txId}]}`
 
@@ -133,7 +134,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.52.0` (root) / `2.52.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.53.0` (root) / `2.53.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

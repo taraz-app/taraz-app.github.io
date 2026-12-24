@@ -243,6 +243,11 @@ export function bookCal() {
 }
 
 export let state = loadState();
+// بودجهٔ خانواده حذف شده ⇒ کلیدِ «family» از بودجه‌های ذخیره‌شده پاک می‌شود
+for (const mk of Object.keys(state.budgets || {})) {
+  const b = state.budgets[mk];
+  if (b && b.family !== undefined) delete b.family;
+}
 syncBase();
 export function syncBase() {
   setBookCalendar(state.calendar || 'jalali');
@@ -920,13 +925,10 @@ export function weightShareOf(memberId) {
 }
 
 // سهم پایهٔ پاکت از بودجهٔ همین ماه (بدون ماندهٔ قبلی)
-// سقفِ «من» = بودجهٔ شخصیِ من + سهمِ وزنیِ من از بودجهٔ خانواده
+// سقفِ «من» = سهمِ پاکت از بودجهٔ شخصیِ من
 export function catShare(mk, catId) {
   const target = targetOf(catId, mk);
-  const me = myMemberId();
-  const famBudget = (state.budgets[mk] && state.budgets[mk].family) || 0;
-  const pool = me ? Math.round(famBudget * weightShareOf(me)) : 0;
-  let share = Math.round(((budgetOf(mk) + pool) * target) / 100);
+  let share = Math.round((budgetOf(mk) * target) / 100);
   // سقف تومانیِ تفریح (الگوی «فراوان»)
   if (catId === 'fun') {
     const cap = profileFor(mk).funCap || 0;

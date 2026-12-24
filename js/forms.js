@@ -3225,12 +3225,8 @@ export function openBudgetForm(mk) {
     <div class="field"><label>${tr('مبلغ بودجه')} (${curName(baseCur())})</label>
       <input class="input" id="bAmount" type="number" step="any" inputmode="decimal" min="0" placeholder="${tr('مثلاً 15000000')}" value="${b ? b.amount : ''}">
       ${avgIncomeChipsHtml(mk)}
-      <div class="hint">${tr('بودجهٔ شخصیِ توست؛ خرجِ مشترکِ خانواده از آن جدا حساب می‌شود.')}</div>
+      <div class="hint">${tr('بودجهٔ شخصیِ توست؛ سقفِ پاکت‌های تو از همین ساخته می‌شود.')}</div>
     </div>
-    ${hasFamily() ? `<div class="field"><label>${tr('بودجهٔ خانواده')} (${curName(baseCur())})</label>
-      <input class="input" id="bFamilyAmount" type="number" step="any" inputmode="decimal" min="0" placeholder="${tr('مثلاً 20000000')}" value="${b && b.family ? b.family : ''}">
-      <div class="hint">${tr('سقفِ خرجِ مشترکِ خانواده. این عدد بین اعضا خودکار تقسیم نمی‌شود.')}</div>
-    </div>` : ''}
     <button class="btn primary block" onclick="saveBudget()">${b ? tr('ذخیره تغییرات') : tr('ذخیره بودجه')}</button>
   `);
 }
@@ -3268,9 +3264,7 @@ export function saveBudget() {
   const m = mv.includes('/') ? parseInt(mv.split('/')[1], 10) : parseInt(mv, 10);
   const y = mv.includes('/') ? parseInt(mv.split('/')[0], 10) : parseInt(document.getElementById('bYear').value, 10);
   const mk = y + '/' + String(m).padStart(2, '0');
-  const famEl = document.getElementById('bFamilyAmount');
-  const fam = famEl ? Math.max(0, Math.round(Number(famEl.value) || 0)) : (state.budgets[mk] && state.budgets[mk].family) || 0;
-  state.budgets[mk] = { amount, family: fam, updatedAt: Date.now() };
+  state.budgets[mk] = { amount, updatedAt: Date.now() };
   save();
   closeModal();
   render();

@@ -98,7 +98,7 @@ check('مبلغ با وصل‌کردن تغییر نکرد', after.amount === 50
 check('بعد از وصل، دیگر «بدون حساب» نیست', fam.sharedWithoutAccount(M0).length === 0);
 
 // ── ۵. گزارشِ «هزینهٔ واقعیِ من» ─────────────────────────────────────────
-st.state.budgets[M0] = { amount: 1000000, family: 400000, updatedAt: 1 };
+st.state.budgets[M0] = { amount: 1000000, updatedAt: 1 };
 st.state.transactions.push({
   id: 'p1', type: 'out', cat: 'need', amount: 200000, accountId: 'a1',
   note: 'خرجِ شخصی', dateISO: isoOf(M0, 5), month: M0, updatedAt: 12,
@@ -112,20 +112,12 @@ check('از جیبِ من رفت = مصرفِ خودم + سهمِ دیگران �
 check('سهمِ دیگران که از جیبِ من پرداخت شد', rc.paidForOthers === 200000, String(rc.paidForOthers));
 check('مصرفِ من که دیگران پرداخت کردند', rc.fromOthers === 25000, String(rc.fromOthers));
 check('گزارشِ هزینهٔ واقعی برای «من» است', rc.isMe === true);
-check('سقفِ من = بودجهٔ شخصی + سهمِ وزنیِ بودجهٔ خانواده', rc.cap === 1000000 + 200000, String(rc.cap));
-check('سهمِ وزنیِ بودجهٔ خانواده بر اساسِ وزن است', rc.budgetShare === 200000, String(rc.budgetShare));
-
-// وزن فقط سهمِ خرجِ مشترک را تعیین می‌کند، نه بودجه را (سهمِ مطلق، نه نسبتِ خودکار)
-const rcMom = fam.realCost(M0, mom.id);
-check('سهمِ بودجهٔ مادر از وزنِ اوست', rcMom.budgetShare === 100000, String(rcMom.budgetShare));
-check('سهمِ بودجهٔ بچه از وزنِ اوست', fam.realCost(M0, kid.id).budgetShare === 100000);
-check('جمعِ سهم‌های بودجه = بودجهٔ خانواده', rc.budgetShare + rcMom.budgetShare + fam.realCost(M0, kid.id).budgetShare === 400000);
-
-// بودجهٔ شخصی و بودجهٔ خانواده مستقل‌اند
-fam.setFamilyBudget(M0, 900000);
-check('بودجهٔ خانواده مستقل ذخیره شد', fam.familyBudgetOf(M0) === 900000, String(fam.familyBudgetOf(M0)));
-check('بودجهٔ شخصی دست‌نخورده ماند', st.budgetOf(M0) === 1000000, String(st.budgetOf(M0)));
-fam.setFamilyBudget(M0, 400000);
+// بودجهٔ خانواده حذف شده: سقفِ پاکت‌ها فقط از بودجهٔ شخصیِ خودم می‌آید
+// (سهمِ ۶۰٪+۲۰٪+۱۵٪+۵٪ = ۱۰۰٪ از بودجه)
+check('سقفِ من = بودجهٔ شخصیِ من', rc.cap === 1000000, String(rc.cap));
+check('بودجهٔ شخصی دست‌نخورده است', st.budgetOf(M0) === 1000000, String(st.budgetOf(M0)));
+check('بودجهٔ خانواده دیگر وجود ندارد', fam.familyBudgetOf === undefined && fam.setFamilyBudget === undefined);
+check('سقفِ پاکتِ ضروری = ۶۰٪ از بودجه', st.catCeiling(M0, 'need') === 600000, String(st.catCeiling(M0, 'need')));
 
 // ── ۶. درآمد در سقفِ پاکت‌ها دخالت نمی‌کند ───────────────────────────────
 const incomeBefore = st.incomeIn(M0);
@@ -252,11 +244,11 @@ await app.wait(40);
 const rep = ($('reportContent') || {}).innerHTML || '';
 check('کارتِ خانواده در گزارش هست', rep.includes('افزوده'), rep.slice(0, 200));
 check('گزارش، مصرفِ من را نشان می‌دهد', rep.includes('مصرفِ من'));
-// وقتی «من» بابلت است، انتخابِ پیش‌فرضِ گزارش همان است
-fam.famSelect(dad.id);
 check('کارتِ «پول خانواده کجا رفت» حذف شد', !rep.includes('پولِ خانواده کجا رفت'), rep.slice(0, 300));
 check('پاکت‌های خانواده حذف شده‌اند', !rep.includes('پاکت‌های خانواده'), rep.slice(0, 300));
 check('پاکت‌های شخصیِ من هست', rep.includes('پاکت‌های من'), rep.slice(0, 300));
+check('پاکت‌های دیگران نیست', !rep.includes('پاکت‌های همسرم') && !rep.includes('پاکت‌های مادر'), rep.slice(0, 300));
+check('انتخابگرِ عضو حذف شده', !rep.includes('famSelect'), rep.slice(0, 300));
 check('نمودارِ سه‌تکهٔ پاکت‌ها هست', rep.includes('pstack'), rep.slice(0, 300));
 check('گزارش، درآمد را جدا نشان می‌دهد', rep.includes('درآمد'));
 
@@ -268,17 +260,15 @@ const txPane = ($('txContent') || {}).innerHTML || '';
 check('برچسبِ «مشترک» در ردیفِ تراکنش هست', txPane.includes('مشترک'), txPane.slice(0, 300));
 check('برچسبِ «بدون حساب» در ردیفِ تراکنش هست', txPane.includes('بدون حساب'), txPane.slice(0, 300));
 
-// ── ۱۴. بودجهٔ خانواده مستقل از بودجهٔ شخصی در فرمِ بودجه ────────────────
+// ── ۱۴. فرمِ بودجه: فقط بودجهٔ شخصی (بودجهٔ خانواده حذف شده) ─────────────
 forms.openBudgetForm(M0);
 await app.wait(40);
-check('فرمِ بودجه فیلدِ بودجهٔ خانواده دارد', !!$('bFamilyAmount'), sheetHtml().slice(0, 200));
+check('فرمِ بودجه فیلدِ بودجهٔ خانواده ندارد', !$('bFamilyAmount'), sheetHtml().slice(0, 200));
 check('فرمِ بودجه فیلدِ بودجهٔ شخصی دارد', !!$('bAmount'));
 $('bAmount').value = '1234567';
-$('bFamilyAmount').value = '7654321';
 window.eval("saveBudget()");
 await app.wait(60);
 check('بودجهٔ شخصی ذخیره شد', st.budgetOf(M0) === 1234567, String(st.budgetOf(M0)));
-check('بودجهٔ خانواده جدا ذخیره شد', fam.familyBudgetOf(M0) === 7654321, String(fam.familyBudgetOf(M0)));
 
 // ── ۱۵. ترجمهٔ انگلیسیِ همهٔ رشته‌های تازه ────────────────────────────────
 const enUi = (await import('file://' + REPO + '/i18n/en-ui.js')).default;
@@ -378,7 +368,7 @@ check('ترجمهٔ انگلیسیِ وزن فارسی ندارد', leakW.length
 for (const m of fam.members().slice()) fam.removeMember(m.id);
 // همهٔ تراکنش‌ها پاک می‌شوند تا این بخش کاملاً مستقل باشد
 st.state.transactions = [];
-st.state.budgets[M0] = { amount: 1000000, family: 400000, updatedAt: 1 };
+st.state.budgets[M0] = { amount: 1000000, updatedAt: 1 };
 st.save();
 check('اعضا پاک شدند', fam.members().length === 0);
 check('تراکنش‌های بخشِ قبلی پاک شدند', st.state.transactions.length === 0, String(st.state.transactions.length));
@@ -414,22 +404,18 @@ check('برای عضوِ دیگر، فقط سهمِ مشترک حساب می‌�
 check('مصرفِ عضوِ دیگر فقط سهمِ مشترک است', rcOther.consumed === 150000, String(rcOther.consumed));
 check('سهمِ عضوِ دیگر از جیبِ «من» پرداخت شده', rcOther.fromOthers === 150000, String(rcOther.fromOthers));
 check('از جیبِ عضوِ دیگر چیزی بیرون نرفت', rcOther.total === 0, String(rcOther.total));
-check('سقفِ عضوِ دیگر فقط سهمِ بودجهٔ خانواده است',
-  rcOther.budgetPersonal === 0 && rcOther.cap === rcOther.budgetShare,
-  rcOther.cap + '/' + rcOther.budgetShare);
+check('عضوِ دیگر روی این دستگاه سقفی ندارد (بودجهٔ شخصیِ خودش دستِ خودش است)',
+  rcOther.budgetPersonal === 0 && rcOther.cap === 0,
+  rcOther.cap + '/' + rcOther.budgetPersonal);
 
-// ── ۲۲. کارتِ گزارش: برچسب‌ها برای «من» و دیگری فرق دارد ───────────────
-fam.famSelect(nd.id);   // ندا = «من»ِ این دستگاه
+// ── ۲۲. کارتِ گزارش: فقط پاکت‌های خودم ───────────────────────────────
 let card = fam.familyCardHtml(MK);
 check('کارتِ خانواده، سه‌تاییِ کالا/فایده/افزوده دارد',
   card.includes('کالا') && card.includes('فایده') && card.includes('افزوده'), card.slice(0, 400));
 check('کارتِ خانواده سطرِ توضیحی ندارد',
   !card.includes('سقفِ من') && !card.includes('هزینهٔ پنهان') && !card.includes('از جیبِ من رفت'), card.slice(0, 500));
-check('کارتِ خانواده، «من» را «خودم» می‌نویسد', card.includes('خودم'), card.slice(0, 500));
-fam.famSelect(nm.id);
-card = fam.familyCardHtml(MK);
-check('کارت برای دیگری هم سه‌تایی دارد', card.includes('افزوده'), card.slice(0, 400));
-check('چیپِ «من» «خودم» است، نه «اسم · من»', />خودم</.test(card) && !/>[^<]*· من</.test(card), card.slice(0, 600));
+check('کارتِ خانواده انتخابگرِ عضو ندارد', !card.includes('famSelect') && !card.includes('class="chip'), card.slice(0, 600));
+check('کارتِ پاکت‌ها فقط مالِ خودم است', fam.memberPocketCardHtml(MK, fam.myMemberId()).includes('پاکت‌های من'));
 
 // ── ۲۳. هشدارِ «هنوز نگفتی کدام‌یک خودتی» ────────────────────────────────
 fam.setMyMemberId('');
@@ -631,7 +617,7 @@ check('ترجمهٔ انگلیسیِ اقساط فارسی ندارد', leakPlan
 for (const m of fam.members().slice()) fam.removeMember(m.id);
 st.state.transactions = [];
 st.state.accounts = [];
-st.state.budgets[M0] = { amount: 0, family: 0, updatedAt: 1 };
+st.state.budgets[M0] = { amount: 0, updatedAt: 1 };
 const me2 = fam.addMember('من', 1, true);
 const her2 = fam.addMember('همسرم', 1);
 const accMe = { id: 'acc-me', name: 'کارتِ من', bank: 'بانک ملت', type: 'کارت بانکی', currency: 'تومان', initial: 0, scope: 'private', showBalance: false, ownerId: me2.id, updatedAt: 1 };
@@ -741,7 +727,7 @@ check('کارتِ پاکت‌ها تایل ندارد', !pktCard.includes('info-
 check('کارتِ پاکت‌ها سطرهای خلاصه ندارد', !pktCard.includes('class="bl"'), pktCard.slice(0, 400));
 check('بدونِ بودجه، خطِ سقف نیست', !pktCard.includes('ps-tick'), pktCard.slice(0, 600));
 // با بودجه: خطِ عمودیِ سقف + راهنمای «سقفِ پاکت»
-st.state.budgets[M0] = { amount: 20000000, family: 10000000, updatedAt: 1 };
+st.state.budgets[M0] = { amount: 20000000, updatedAt: 1 };
 st.save();
 const pktCardCap = fam.memberPocketCardHtml(M0, me2.id);
 check('با بودجه، خطِ سقف هست', pktCardCap.includes('ps-tick'), pktCardCap.slice(0, 600));
@@ -755,12 +741,12 @@ const tickAt = (html) => (html.match(/ps-tick" style="inset-inline-start:([\d.]+
 check('خطِ سقف‌ها روی ۶۰٪ و ۲۰٪ و ۱۵٪ و ۵٪ می‌نشینند',
   JSON.stringify(tickAt(pktCardCap)) === JSON.stringify([60, 20, 15, 5]), JSON.stringify(tickAt(pktCardCap)));
 check('میله نسبت به کلِ بودجه است', pktCardCap.includes('میله نسبت به کلِ بودجه'), pktCardCap.slice(0, 400));
-check('کلِ بودجهٔ من = ۲۵m (۲۰m شخصی + ۵m سهمِ خانواده)',
-  fam.memberBudgetTotal(M0, me2.id) === 25000000, String(fam.memberBudgetTotal(M0, me2.id)));
-check('سقفِ ضروریات = ۶۰٪ از کلِ بودجه = ۱۵m',
-  fam.memberCeiling(M0, me2.id, 'need') === 15000000, String(fam.memberCeiling(M0, me2.id, 'need')));
-check('میلهٔ ضروریات پر شده تا ۴۰٪ (۱۰m از ۲۵m)',
-  /ps s-self" style="width:20\.00%"/.test(pktCardCap), pktCardCap.slice(0, 1400));
+check('کلِ بودجهٔ من = ۲۰m (فقط بودجهٔ شخصی)',
+  fam.memberBudgetTotal(M0, me2.id) === 20000000, String(fam.memberBudgetTotal(M0, me2.id)));
+check('سقفِ ضروریات = ۶۰٪ از کلِ بودجه = ۱۲m',
+  fam.memberCeiling(M0, me2.id, 'need') === 12000000, String(fam.memberCeiling(M0, me2.id, 'need')));
+check('میلهٔ ضروریات پر شده تا ۵۰٪ (۱۰m از ۲۰m)',
+  /ps s-self" style="width:25\.00%"/.test(pktCardCap), pktCardCap.slice(0, 1400));
 st.state.budgets[M0] = { amount: 0, family: 0, updatedAt: 1 };
 st.save();
 

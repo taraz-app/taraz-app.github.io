@@ -226,7 +226,7 @@ import {
 } from './forms.js';
 import {
   openMembersSheet, famAddMember, famSaveMember, famEditMember, famSaveEdit,
-  famRemoveMember, famDoRemove, famSetMe, famSelect, famOpenNoAccount,
+  famRemoveMember, famDoRemove, famSetMe, famOpenNoAccount,
   famAttachAccount, famDoAttach, famShareToggle, famConfirmAccountScope,
   accountSharePreview, famWeightChanged, famFormIsMeToggle, famChangeMe,
   planSharedToggle, paintPlanShared, plOpenSplitSheet, plCloseSplitSheet,
@@ -518,7 +518,6 @@ Object.assign(window, {
   famRemoveMember,
   famDoRemove,
   famSetMe,
-  famSelect,
   famOpenNoAccount,
   memberPocket,
   memberPocketCardHtml,

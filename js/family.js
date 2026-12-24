@@ -1,7 +1,7 @@
 // ─── خانواده: اعضا، سهمِ خرجِ مشترک، و گزارشِ «هزینهٔ واقعیِ من» ─────────────
 // هر عضو یک وزن دارد (پیش‌فرض ۱). وزن تعیین می‌کند خرجِ مشترک بین چه کسانی و با
-// چه نسبتی پخش شود. بودجه ربطی به وزن ندارد: بودجهٔ خانواده و بودجهٔ هر شخص دو
-// عددِ جدا هستند و هرکس خودش می‌گذارد.
+// چه نسبتی پخش شود. بودجه ربطی به وزن ندارد: بودجه فقط شخصی است و هرکس
+// خودش می‌گذارد (بودجهٔ خانواده و «پاکتِ خانواده» حذف شده‌اند).
 //
 // اعضا در state.members می‌مانند (مثل بقیهٔ داده‌ها)؛ «منِ این دستگاه» یک انتخابِ
 // محلی است (کلیدِ محلی) تا بین دستگاه‌ها جابه‌جا نشود.
@@ -21,8 +21,6 @@ import { icon } from './icons.js';
 
 // در فرمِ افزودن/ویرایشِ عضو: آیا این عضو «خودِ کاربر» است؟
 let famFormIsMe = false;
-// عضوِ انتخاب‌شده در گزارش (پیش‌فرض: خودِ کاربر)
-let reportMember = '';
 export const MEMBER_COLORS = ['#3d8bfd', '#22c55e', '#f59e0b', '#a78bfa', '#ef4444', '#14b8a6', '#ec4899', '#64748b'];
 
 // ── اعضا ─────────────────────────────────────────────────────────────────────
@@ -144,27 +142,9 @@ export function sharedShareIn(mk, memberId) {
   return sum;
 }
 
-// ── بودجهٔ خانواده ───────────────────────────────────────────────────────────
-export function familyBudgetOf(mk) {
-  return (state.budgets[mk] && state.budgets[mk].family) || 0;
-}
-export function setFamilyBudget(mk, amount) {
-  mk = mk || curMonthKey();
-  const b = state.budgets[mk] || (state.budgets[mk] = {});
-  b.family = Math.max(0, Math.round(Number(amount) || 0));
-  save();
-}
-// سقفِ یک پاکت در بودجهٔ خانواده (نسبتِ پروفایل روی بودجهٔ خانواده)
-export function familyCatShare(mk, catId) {
-  const b = familyBudgetOf(mk);
-  const target = targetOf(catId, mk);
-  let share = Math.round((b * target) / 100);
-  if (catId === 'fun') {
-    const cap = profileFor(mk).funCap || 0;
-    if (cap > 0 && share > cap) share = cap;
-  }
-  return share;
-}
+// ── بودجه ───────────────────────────────────────────────────────────────────
+// بودجه فقط شخصی است: هرکس بودجه و پاکت‌های خودش را دارد.
+// (بودجهٔ خانواده و «پاکتِ خانواده» حذف شده‌اند.)
 
 // ── گزارشِ پاکت‌ها برای یک عضو ───────────────────────────────────────────────
 // هر سند دو چهره دارد: «از کدام جیب» (پرداخت‌کننده) و «برای چه کسی» (مصرف‌کننده).
@@ -228,16 +208,14 @@ export function memberPocket(mk, memberId) {
   return { packets: pk, total, memberId, isMe: !!memberId && memberId === myMemberId() };
 }
 
-// کلِ بودجهٔ یک عضو: بودجهٔ شخصیِ خودش + سهمِ وزنی‌اش از بودجهٔ خانواده
-// (سقفِ هر پاکت = سهمِ همان پاکت از این عدد، پس خطِ سقف روی نمودار دقیقاً
-//  روی همان درصد (۶۰٪، ۲۰٪، ۱۵٪، ۵٪) می‌افتد)
+// کلِ بودجهٔ یک عضو = بودجهٔ شخصیِ خودش (بودجهٔ خانواده حذف شده است)
+// سقفِ هر پاکت = سهمِ همان پاکت از این عدد، پس خطِ سقف روی نمودار دقیقاً
+// روی همان درصد (۶۰٪، ۲۰٪، ۱۵٪، ۵٪) می‌افتد
 export function memberBudgetTotal(mk, memberId) {
-  const personal = memberId && memberId === myMemberId() ? budgetOf(mk) : 0;
-  const pool = Math.round(familyBudgetOf(mk) * weightShare(memberId));
-  return personal + pool;
+  return memberId && memberId === myMemberId() ? budgetOf(mk) : 0;
 }
 
-// سقفِ پاکتِ یک عضو: بودجهٔ شخصیِ خودش + سهمِ وزنی‌اش از بودجهٔ خانواده
+// سقفِ پاکتِ یک عضو: سهمِ پاکت از بودجهٔ شخصیِ خودش
 export function memberCeiling(mk, memberId, catId) {
   const target = targetOf(catId, mk);
   if (!target) return 0;
@@ -273,7 +251,7 @@ export function familyFlow(mk) {
 
 // ── گزارشِ «هزینهٔ واقعیِ من» ────────────────────────────────────────────────
 // مصرفِ من = خرجِ شخصیِ من + سهمِ من از خرجِ مشترک
-// سقفِ من  = بودجهٔ شخصیِ من + سهمِ وزنیِ من از بودجهٔ خانواده
+// سقفِ من  = بودجهٔ شخصیِ من
 // هزینهٔ واقعیِ یک عضو در ماه.
 // خرجِ شخصی فقط مالِ «من» (صاحبِ این دستگاه) است؛ خرجِ شخصیِ بقیهٔ اعضا در
 // دفترِ خصوصیِ خودشان است و اینجا دیده نمی‌شود. برای بقیه فقط سهمشان از
@@ -283,7 +261,6 @@ export function realCost(mk, memberId) {
   const isMe = !!me && me === memberId;
   const pk = memberPocket(mk, memberId);
   const t = pk.total;
-  const famBudget = familyBudgetOf(mk);
   return {
     personal: t.personal,
     sharedShare: t.shared,
@@ -295,8 +272,6 @@ export function realCost(mk, memberId) {
     // «هزینهٔ واقعیِ من» = پولی که از جیبِ من رفت (مصرفِ خودم + سهمِ دیگران که من دادم)
     total: t.fromPocket,
     budgetPersonal: isMe ? budgetOf(mk) : 0,
-    budgetShare: Math.round(famBudget * weightShare(memberId)),
-    familyBudget: famBudget,
     cap: t.ceiling,
     isMe,
     pct: t.ceiling > 0 ? Math.round((t.charge / t.ceiling) * 100) : null,
@@ -664,7 +639,6 @@ export function famDoRemove(id) {
 
 export function famSetMe(id) {
   setMyMemberId(id);
-  reportMember = id;
   openMembersSheet();
   import('./view.js').then((m) => m.render());
   toast(tr('حالا این دستگاه مالِ {n} است', { n: memberName(id) }));
@@ -829,16 +803,6 @@ export function memberPocketCardHtml(mk, memberId, opts) {
   </div>`;
 }
 
-// ── انتخابِ عضو برای گزارش ─────────────────────────────────────────────────
-export function famSelect(id) {
-  reportMember = id || '';
-  import('./view.js').then((m) => m.render());
-}
-export function currentReportMember() {
-  const ms = members();
-  return reportMember && memberById(reportMember) ? reportMember : myMemberId() || (ms[0] || {}).id || '';
-}
-
 // ── خروجی‌های «بدون حساب»: دیدن و وصل‌کردن به حساب ──────────────────────────
 export function famOpenNoAccount(mk) {
   const list = sharedWithoutAccount(mk);
@@ -950,7 +914,7 @@ export function familyMembersTableHtml(mk) {
 }
 
 // ── کارتِ خانواده در گزارش ───────────────────────────────────────────────────
-export function familyCardHtml(mk, selId) {
+export function familyCardHtml(mk) {
   const ms = members();
   if (!ms.length) {
     // نقطهٔ ورودِ خانواده: یک نوارِ باریک، نه کارتِ بزرگ
@@ -960,12 +924,6 @@ export function familyCardHtml(mk, selId) {
     </div>`;
   }
   const me = myMemberId();
-  const cur = selId || currentReportMember() || me || (ms[0] && ms[0].id) || '';
-  const m = memberById(cur);
-  if (!m) return '';
-  const chips = ms
-    .map((x) => `<button type="button" class="chip ${x.id === cur ? 'on' : ''}" style="${x.id === cur ? 'background:' + colorOf(x.id) : ''}" onclick="famSelect('${x.id}')">${x.id === me ? tr('خودم') : esc(x.name)}</button>`)
-    .join('');
   const noAcc = sharedWithoutAccount(mk);
   // اگر هنوز «من» تعیین نشده، یادآوریِ مهم
   const noMe = !me
@@ -976,7 +934,6 @@ export function familyCardHtml(mk, selId) {
       <h3 style="margin:0;display:flex;align-items:center">${icon('user')} ${tr('خانواده')}</h3>
       <button class="btn sm ghost" onclick="openMembersSheet()">${tr('اعضا')}</button>
     </div>
-    <div class="chips" style="margin-bottom:10px">${chips}</div>
     ${noMe}
     ${ms.length > 1 ? (() => {
       const fv = familyValue(mk);
