@@ -13,7 +13,7 @@ import {
   isShared, payerOf, consumersOf, memberShareOf, memberShareRatio, spendItems,
   accountOwnerId, famMembers, weightShareOf,
 } from './state.js';
-import { uid, store, esc, toFa, fmtShort, toast, infoTip } from './utils.js';
+import { uid, store, esc, toFa, fmtShort, toast } from './utils.js';
 import { t as tr } from './i18n.js';
 import { curMonthKey } from './jalali.js';
 import { openModal, closeModal, openSubModal, closeSubModal } from './modal.js';
@@ -812,9 +812,10 @@ export function memberPocketCardHtml(mk, memberId, opts) {
       [tr('برای دیگران از جیبِ او'), fmtShort(t.paidForOthers)],
     ];
   const budget = budgetOf(mk);
+  const hasCap = rows.some((r) => r.p.ceiling > 0);
   return `<div class="card">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
-      <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}${infoTip(tr('عددِ هر پاکت آنچه از آن پاکت کم شده است: سهمِ مصرفِ خودم + سهمِ دیگران که از جیبِ خودم دادم. سه تکهٔ نمودار می‌گویند از کدام جیب آمده. خطِ عمودی سقفِ پاکت است.'))}</h3>
+      <h3 style="margin:0;display:flex;align-items:center">${icon('cat_need')} ${pk.isMe ? tr('پاکت‌های من') : tr('پاکت‌های {n}', { n: esc(m.name) })}</h3>
       <button class="btn sm ghost" onclick="openBudgetForm('${mk}')">${budget ? tr('act.budget') : tr('act.setBudget')}</button>
     </div>
     <div class="bullets" style="margin-bottom:8px">
@@ -824,6 +825,7 @@ export function memberPocketCardHtml(mk, memberId, opts) {
       <span><i class="sw s-self"></i>${tr('از جیبِ خودم')}</span>
       <span><i class="sw s-oth"></i>${tr('از جیبِ دیگران')}</span>
       <span><i class="sw s-for"></i>${tr('برای دیگران')}</span>
+      ${hasCap ? `<span><i class="sw s-cap"></i>${tr('سقفِ پاکت')}</span>` : ''}
     </div>
     <div class="pkrows">${body}</div>
     ${opts && opts.extra ? opts.extra : ''}

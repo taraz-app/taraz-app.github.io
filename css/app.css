@@ -1210,6 +1210,7 @@ body.locked #fabMenu{display:none}
 .pklegend .sw.s-self{background:var(--mc,var(--blue))}
 .pklegend .sw.s-oth{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--mc,var(--blue)) 55%,transparent) 0 4px,transparent 4px 8px)}
 .pklegend .sw.s-for{background-color:color-mix(in srgb,var(--orange) 16%,transparent);background-image:repeating-linear-gradient(135deg,var(--orange) 0 2px,transparent 2px 6px)}
+.pklegend .sw.s-cap{width:3px;height:12px;border-radius:2px;background:var(--text);opacity:.6;vertical-align:-3px}
 .warn{color:var(--orange)}
 .flowtab,.memtab{width:100%;border-collapse:collapse;font-size:var(--fs-xs)}
 .flowtab th,.memtab th{font-weight:700;color:var(--muted);padding:5px 3px;text-align:center}
