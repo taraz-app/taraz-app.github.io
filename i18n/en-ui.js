@@ -1273,4 +1273,17 @@ export default {
   'از پاکتِ {n} کم شد': 'Deducted from {n}’s packets',
   'از پاکت کم شد': 'From packets',
   'عددِ هر پاکت آنچه از آن پاکت کم شده است: سهمِ مصرفِ خودم + سهمِ دیگران که از جیبِ خودم دادم. سه تکهٔ نمودار می‌گویند از کدام جیب آمده. خطِ عمودی سقفِ پاکت است.': 'Each packet’s number is what was deducted from it: my own consumption plus the share of the others that I paid for. The three parts of the bar say whose pocket it came from. The vertical line is the packet ceiling.',
+
+  // ── تقسیمِ سهم: وزنی یا مبلغِ ثابت ────────────────────────────────────────
+  'وزن': 'Weight',
+  'ثابت': 'Fixed',
+  'حذفِ سهمِ ثابت': 'Remove fixed amounts',
+  'سهمِ ثابت': 'Fixed amount',
+  'باقیمانده (با وزن)': 'Remaining (by weight)',
+  'روشِ هر کس را انتخاب کن: وزنی (نسبت) یا مبلغِ ثابت. سهمِ ثابت اول از کل کم می‌شود و باقیمانده با وزن پخش می‌شود.': 'Choose how each person splits: by weight (a ratio) or a fixed amount. Fixed amounts come off the total first; the rest is split by weight.',
+  'مجموعِ سهمِ ثابت ({a}) از کلِ مبلغ ({b}) بیشتر است؛ سهم‌ها به نسبت کم می‌شوند.': 'The fixed amounts ({a}) add up to more than the total ({b}); the shares are scaled down.',
+  'مجموعِ سهمِ ثابت ({a}) از مبلغِ هر قسط ({b}) بیشتر است؛ سهم‌ها به نسبت کم می‌شوند.': 'The fixed amounts ({a}) add up to more than each installment ({b}); the shares are scaled down.',
+  '{a} · {p}٪': '{a} · {p}%',
+  'ثابت · {a} · {p}٪': 'Fixed · {a} · {p}%',
+  'همهٔ قسط‌های این طرح و پیش‌پرداختش مشترک حساب می‌شوند و همه یک روشِ تقسیم دارند. اصلِ وام درآمدِ توست و مشترک نمی‌شود.': 'All installments of this plan and its down payment count as shared, and they all use the same split. The loan principal is your income and is not shared.',
 };

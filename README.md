@@ -45,10 +45,12 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 
 ### Family & shared spending
 - **Members** with a weight each (default 1): the weight decides how a shared expense is split between people, and can be changed at any time without rewriting history (a stored share never changes). The weight is a *relative* number, not a percentage — 2 means twice as much as 1, and the form shows the resulting percentage live as you type.
+- **Two ways to split, per person**: in the split sheet each member is either **weighted** (their share follows the weights) or **fixed** (a set amount). The fixed amounts come off the total first; whatever is left is split by weight among the members who have no fixed amount, and the rounding lands on the last share so the shares always add up to exactly the total. If the fixed amounts add up to more than the total, the sheet says so and the shares are scaled down.
+- **Every record keeps its own split**: the split of a shared expense is a snapshot taken when it is saved. Changing a member’s weight later only changes the default for *new* expenses and plans — it never rewrites what an old record was worth. (Older shared records that had no split at all get that snapshot once, automatically.)
 - **You are one of the members**: the app asks which member owns this device (“this is me”). Nobody is auto-selected, so adding your spouse first can’t accidentally make them you. Personal spending and the personal budget belong to that member only — for the others you see just their share of the shared spending, since the rest lives in their own private file.
 - **The shared tag is independent of the account**: a shared expense can sit on the payer’s personal account, on a truly shared account, or on **no account at all** — but “no account” is only offered when there is no active shared account. In that case you are asked who paid and **that person gets notified** that the transaction isn’t linked to an account yet. It is labelled “without an account” and can later be linked to any account; linking only fixes the money side — the split, the payer, the pocket and the percentages stay exactly as they were.
 - **The payer is not necessarily the consumer**: who paid (from the account) is recorded separately from who shares the cost (the weights).
-- **Installments can be shared too**: the installment-plan form has a “these installments are shared” switch. Turning it on tags every installment of that plan (and its down payment) exactly like any other shared expense and splits them by the same member weights — the live percentage is shown and the payer is picked separately. Each installment keeps the tag as it gets paid or unpaid. **The loan principal is income and is never shared** — only the installments and the down payment are shared spending.
+- **Installments can be shared too**: the installment-plan form has a “these installments are shared” switch. Turning it on tags every installment of that plan (and its down payment) exactly like any other shared expense. The split lives **on the plan**, so every installment of that plan — even the ones already paid — uses the same split, and changing it changes them all. The same weighted-or-fixed choice is available here, and the live preview is based on one installment. **The loan principal is income and is never shared** — only the installments and the down payment are shared spending.
 - **Accounts can be shared with the family** (any number of them at once). Showing the *balance* to the others is a separate, independent choice of the account owner. Before anything changes, a preview spells out what happens to the account, the history, the access, the balance and the reports — and no historical share is ever deleted.
 - **A shared view of the history**: filter transactions by “shared (family)” or “personal (mine)”.
 - Records from before the family feature existed stay personal and behave exactly as before.
@@ -123,18 +125,19 @@ python3 -m http.server 8080
 
 ## Data model (short)
 
-- `transactions[]` — `{id,type:'out'|'in'|'transferOut'|'transferIn',cat,amount,accountId,dateISO,note,lines?,debtId?,planId?, shared?, split?:[{id,w}], payerId?}`
+- `transactions[]` — `{id,type:'out'|'in'|'transferOut'|'transferIn',cat,amount,accountId,dateISO,note,lines?,debtId?,planId?, shared?, split?:[{id,w,fixed?}], payerId?}`
 - `accounts[]` — `{…, scope:'private'|'shared', showBalance?}`
 - `members[]` — `{id,name,weight}`
 - `investments[]`, `budgets{ 'yyyy/mm': {amount} }`, `rates{ cur: rate }`
 - `debts[]` — `{…, currency, payments:[{id,amount,dateISO,accountId,txId}]}`
-- `installments[]` — `{kind:'loan'|'purchase', mode, rows:[{dueISO,amount,interest,penalty,paidISO,txId}]}`
+- `installments[]` — `{kind:'loan'|'purchase', mode, shared?, split?:[{id,w,fixed?}], rows:[{dueISO,amount,interest,penalty,paidISO,txId}]}`
 
 All amounts are stored in the account’s own currency; the base currency is used only for totals.
+`split[].w` is the member’s weight, `split[].fixed` is their **fixed share in base-currency units** (`null` = weighted). A transaction keeps its own split; the installments of a plan read the plan’s split.
 
 ## Version
 
-Current: `2.54.0` (root) / `2.54.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.55.0` (root) / `2.55.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

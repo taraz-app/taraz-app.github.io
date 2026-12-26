@@ -287,6 +287,28 @@ section.active{display:block}
 .seg button.on.out{color:var(--red)}
 .seg button.on.in{color:var(--green)}
 
+/* ═══ شیتِ تقسیمِ سهم (وزنی / مبلغِ ثابت) ═══ */
+.sp-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
+.sp-row:last-child{border-bottom:0}
+.sp-main{flex:1;min-width:0}
+.sp-name{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-ctl{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.sp-seg{padding:2px}
+.sp-seg button{min-height:32px;padding:0 10px;font-size:var(--fs-xs)}
+.sp-in{width:96px;text-align:center;min-height:36px;padding:6px 8px}
+.sp-sum{margin-top:10px;padding:10px 12px;background:var(--card2);border-radius:var(--r-sm)}
+.sp-sum-row{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-sm)}
+.sp-sum-row+.sp-sum-row{margin-top:4px}
+.sp-sum-row span{color:var(--muted)}
+.sp-warn{display:flex;gap:6px;align-items:flex-start;margin-top:8px;color:var(--orange);font-size:var(--fs-xs);line-height:1.6}
+.sp-warn .i{flex:0 0 auto;margin-top:2px}
+@media (max-width:360px){
+  .sp-row{flex-wrap:wrap}
+  .sp-main{flex:1 1 100%}
+  .sp-ctl{width:100%;justify-content:space-between}
+  .sp-in{flex:1}
+}
+
 /* ═══ ورودی‌ها ═══ */
 .field{margin-bottom:var(--sp-3)}
 .field label{display:block;font-size:var(--fs-xs);color:var(--muted);margin-bottom:6px;font-weight:700}

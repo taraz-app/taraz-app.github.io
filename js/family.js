@@ -11,9 +11,9 @@ import {
   accountById, activeAccounts, sortTxs, institutionOf, accountCurrent,
   CATS, catSpent, myMemberId, setMyMemberId, splitOf, splitShares, shareOf,
   isShared, payerOf, consumersOf, memberShareOf, memberShareRatio, spendItems,
-  accountOwnerId, famMembers, weightShareOf,
+  accountOwnerId, famMembers, weightShareOf, allocShares, accountRate, baseCur, curName,
 } from './state.js';
-import { uid, store, esc, toFa, fmtShort, toast } from './utils.js';
+import { uid, store, esc, toFa, fmt, fmtShort, toast } from './utils.js';
 import { t as tr } from './i18n.js';
 import { curMonthKey } from './jalali.js';
 import { openModal, closeModal, openSubModal, closeSubModal } from './modal.js';
@@ -84,6 +84,15 @@ export function removeMember(id) {
     if (s.length !== t.split.length) {
       t.split = s;
       t.updatedAt = Date.now();
+    }
+  }
+  // سهمِ طرح‌های اقساط هم پاک می‌شود (قسط‌ها از خودِ طرح سهم می‌گیرند)
+  for (const p of state.installments || []) {
+    if (!p || !p.shared || !Array.isArray(p.split)) continue;
+    const s = p.split.filter((x) => x && x.id !== id);
+    if (s.length !== p.split.length) {
+      p.split = s;
+      p.updatedAt = Date.now();
     }
   }
   if (myMemberId() === id) setMyMemberId('');
@@ -317,46 +326,40 @@ export function planSplitOf(p) {
   return splitOf(p);
 }
 
-// نامِ سهم‌کنندگانِ طرح با وزنشان (برای نمایش)
+// نامِ سهم‌کنندگانِ طرح با روشِ سهمشان (برای نمایش)
 export function planSplitNamesText(p) {
   const sh = planSplitOf(p).filter((x) => memberName(x.id));
   if (!sh.length) return tr('هنوز کسی انتخاب نشده');
-  return sh.map((x) => `${memberName(x.id)} (${toFa(x.w)})`).join(' · ');
+  return sh
+    .map((x) => {
+      const how = x.fixed != null ? `${tr('ثابت')} ${fmtShort(x.fixed)}` : toFa(x.w);
+      return `${memberName(x.id)} (${how})`;
+    })
+    .join(' · ');
 }
 
 // سهم‌های طرح (مبلغ به تومان) — مثلِ splitShares ولی برای مبلغِ دلخواه
 export function planSplitShares(p, amountToman) {
   const sh = planSplitOf(p);
-  const tot = sh.reduce((s, x) => s + x.w, 0);
-  if (!tot) return [];
+  if (!sh.length) return [];
   const amount = amountToman || 0;
-  const out = [];
-  let acc = 0;
-  sh.forEach((x, i) => {
-    let v;
-    if (i === sh.length - 1) v = Math.round((amount - acc) * 100) / 100;
-    else {
-      v = Math.round((amount * x.w) / tot * 100) / 100;
-      acc += v;
-    }
-    out.push({ id: x.id, amount: v, w: x.w });
-  });
-  return out;
+  return allocShares(sh, amount).shares.map((s) => ({ id: s.id, amount: s.amount, w: s.w, fixed: s.fixed }));
 }
 
 // درصدِ هر سهم‌کننده از طرح (۰ تا ۱۰۰) — برای نمایشِ زنده
 export function planSplitPct(p, id) {
   const sh = planSplitOf(p);
-  const tot = sh.reduce((s, x) => s + x.w, 0);
-  if (!tot) return 0;
   const r = sh.find((x) => x.id === id);
   if (!r) return 0;
+  if (r.fixed != null) return 0; // سهمِ ثابت درصدِ ثابتی ندارد
+  const tot = sh.reduce((s, x) => s + (x.fixed != null ? 0 : x.w), 0);
+  if (!tot) return 0;
   return Math.round((r.w / tot) * 1000) / 10;
 }
 
 // وزن‌های پیش‌فرضِ یک طرحِ تازه
 export function defaultPlanSplit() {
-  return members().map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
+  return members().map((m) => ({ id: m.id, w: Number(m.weight) || 1, fixed: null }));
 }
 
 // مدیریتِ حالتِ مشترک در فرمِ طرح
@@ -366,13 +369,27 @@ let planPayer = '';
 export function setPlanShared(on, p) {
   planShared = !!on;
   if (planShared) {
-    if (!planSplit.length) planSplit = p && Array.isArray(p.split) && p.split.length ? p.split.map((x) => ({ id: x.id, w: Number(x.w) || 0 })) : defaultPlanSplit();
+    if (!planSplit.length)
+      planSplit =
+        p && Array.isArray(p.split) && p.split.length
+          ? p.split.map((x) => ({
+              id: x.id,
+              w: Math.max(0, Number(x.w) || 0),
+              fixed: x.fixed != null && Number(x.fixed) > 0 ? Number(x.fixed) : null,
+            }))
+          : defaultPlanSplit();
     if (!planPayer) planPayer = (p && p.payerId) || myMemberId() || (members()[0] || {}).id || '';
   }
 }
 export function isPlanShared() { return planShared; }
 export function getPlanSplit() { return planSplit; }
 export function getPlanPayer() { return planPayer; }
+// شروعِ فرمِ طرح: سهم‌بندیِ طرحِ قبلی نباید به طرحِ تازه نشت کند
+// (طرحِ تازه باید از وزن‌های پیش‌فرضِ اعضا شروع کند)
+export function resetPlanSplit() {
+  planSplit = [];
+  planPayer = '';
+}
 
 // کلیدِ «مشترک» در فرمِ طرح
 export function planSharedToggle() {
@@ -399,8 +416,7 @@ export function paintPlanShared() {
 // خلاصهٔ حالتِ مشترک داخلِ فرمِ طرح
 export function planSharedBlockHtml() {
   if (!planShared) return '';
-  const sh = planSplitOf({ shared: true, split: planSplit }).filter((x) => memberName(x.id));
-  const names = sh.map((x) => `${memberName(x.id)} ${toFa(x.w)}`).join(' · ');
+  const names = splitNamesText(planSplit);
   const payer = planPayer ? memberName(planPayer) : '';
   return `<div class="card" style="padding:12px">
     <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
@@ -409,8 +425,42 @@ export function planSharedBlockHtml() {
     </div>
     <div class="small muted" style="margin-top:6px">${tr('سهم: {n}', { n: names || tr('هنوز کسی انتخاب نشده') })}</div>
     <div class="small muted">${tr('پرداخت‌کننده: {n}', { n: payer || tr('—') })}</div>
-    <div class="hint" style="margin-top:8px">${tr('همهٔ قسط‌های این طرح و پیش‌پرداختش مشترک حساب می‌شوند. اصلِ وام درآمدِ توست و مشترک نمی‌شود.')}</div>
+    <div class="hint" style="margin-top:8px">${tr('همهٔ قسط‌های این طرح و پیش‌پرداختش مشترک حساب می‌شوند و همه یک روشِ تقسیم دارند. اصلِ وام درآمدِ توست و مشترک نمی‌شود.')}</div>
   </div>`;
+}
+
+// ── واحدهای شیتِ تقسیمِ طرح ─────────────────────────────────────────────────
+// واحدِ نمایش = واحدِ حسابِ طرح؛ ذخیره = واحدِ پایه (تومان). تبدیل صریح است.
+function plSplitAcc() {
+  const el = document.getElementById('plAcc');
+  return accountById((el || {}).value) || null;
+}
+function plSplitRate() {
+  return accountRate(plSplitAcc());
+}
+function plSplitCur() {
+  const a = plSplitAcc();
+  return a ? a.currency : baseCur();
+}
+// مبلغِ هر قسط (واحدِ حساب) — پیش‌نمایشِ تقسیم بر پایهٔ آن است
+function plSplitAmount() {
+  const el = document.getElementById('plPer');
+  return Math.max(0, Number((el || {}).value) || 0);
+}
+function plFixedToBase(v) {
+  return Math.round(Math.max(0, Number(v) || 0) * plSplitRate() * 100) / 100;
+}
+function plFixedToView(v) {
+  const r = plSplitRate();
+  return r > 0 ? Math.round((Number(v) || 0) / r * 100) / 100 : Number(v) || 0;
+}
+function plSplitEntry(id) {
+  let e = planSplit.find((x) => x.id === id);
+  if (!e) {
+    e = { id, w: 0, fixed: null };
+    planSplit.push(e);
+  }
+  return e;
 }
 
 // شیتِ تقسیمِ سهمِ طرح
@@ -420,23 +470,17 @@ export function plOpenSplitSheet() {
     toast(tr('اول اعضای خانواده را اضافه کن'));
     return;
   }
-  const cur = planSplit.length ? planSplit : defaultPlanSplit();
+  if (!planSplit.length) planSplit = defaultPlanSplit();
   openSubModal(`
     <button class="x" onclick="plCloseSplitSheet()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('سهمِ خرجِ مشترک')}</h2>
-    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد.')}</div>
-    ${ms.map((m) => {
-      const r = cur.find((x) => x.id === m.id);
-      const w = r ? r.w : 0;
-      return `<div class="row" style="align-items:center;gap:8px;margin-bottom:8px">
-        <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
-        <div style="flex:1;min-width:0">${esc(m.name)}<div class="small muted" id="plPct_${m.id}">${plPlanPctText(cur, m.id)}</div></div>
-        <input class="input" style="width:88px;text-align:center" type="number" step="any" min="0" inputmode="decimal" data-plain="1" value="${w}" oninput="plSplitSet('${m.id}', this.value)">
-      </div>`;
-    }).join('')}
+    <div class="small muted" style="margin:-6px 0 10px">${tr('روشِ هر کس را انتخاب کن: وزنی (نسبت) یا مبلغِ ثابت. سهمِ ثابت اول از کل کم می‌شود و باقیمانده با وزن پخش می‌شود.')}</div>
+    <div id="plSplitRows">${plSplitRowsHtml()}</div>
+    <div id="plSplitSum"></div>
     <div class="row" style="gap:6px;margin-top:4px">
       <button type="button" class="btn sm" style="flex:1" onclick="plSplitEqual()">${tr('برابر')}</button>
       <button type="button" class="btn sm" style="flex:1" onclick="plSplitMine()">${tr('فقط خودم')}</button>
+      <button type="button" class="btn sm" style="flex:1" onclick="plSplitClearFixed()">${tr('حذفِ سهمِ ثابت')}</button>
     </div>
     <div class="field" style="margin-top:12px"><label>${tr('پرداخت‌کننده')}</label>
       <select class="input" id="plPayerSel" onchange="plPayerChanged(this.value)">
@@ -445,7 +489,7 @@ export function plOpenSplitSheet() {
     </div>
     <button class="btn primary block" onclick="plCloseSplitSheet()">${tr('ثبت')}</button>
   `);
-  paintPlanSplitPcts();
+  plSplitPaint();
 }
 
 export function plCloseSplitSheet() {
@@ -453,60 +497,165 @@ export function plCloseSplitSheet() {
   paintPlanShared();
 }
 
-export function plSplitSet(id, v) {
-  const w = Math.max(0, Number(v) || 0);
-  const i = planSplit.findIndex((x) => x.id === id);
-  if (i >= 0) planSplit[i].w = w;
-  else planSplit.push({ id, w });
-  paintPlanShared();
-  paintPlanSplitPcts();
+function plSplitRowsHtml() {
+  return members()
+    .map((m) => {
+      const e = planSplit.find((x) => x.id === m.id);
+      // سهمِ ثابتِ صفر یعنی «مبلغِ ثابت ندارد» ⇒ وزنی
+      const fixed = e && e.fixed != null && Number(e.fixed) > 0 ? Number(e.fixed) : null;
+      const mode = fixed != null ? 'fixed' : 'weight';
+      const val = mode === 'fixed' ? plFixedToView(fixed) : e ? Number(e.w) || 0 : 0;
+      return splitMemberRowHtml('pl', m, mode, val, '');
+    })
+    .join('');
 }
 
-// درصدِ هر عضو از وزن‌های فعلیِ طرح
-export function plPlanPct(list, id) {
-  const tot = (list || []).reduce((s, x) => s + (Number(x.w) || 0), 0);
-  const r = (list || []).find((x) => x.id === id);
-  const w = r ? Number(r.w) || 0 : 0;
-  if (!(tot > 0)) return 0;
-  return Math.round((w / tot) * 1000) / 10;
+// بازسازیِ ردیف‌ها (وقتی روشِ یک نفر عوض می‌شود، مقدارِ ورودی هم عوض می‌شود)
+function plSplitRepaint() {
+  const wrap = document.getElementById('plSplitRows');
+  if (wrap) wrap.innerHTML = plSplitRowsHtml();
+  plSplitPaint();
 }
 
-export function plPlanPctText(list, id) {
-  const tot = (list || []).reduce((s, x) => s + (Number(x.w) || 0), 0);
-  if (!(tot > 0)) return tr('بدونِ سهم');
-  const r = (list || []).find((x) => x.id === id);
-  const w = r ? Number(r.w) || 0 : 0;
-  const pct = Math.round((w / tot) * 100);
-  return tr('{p}٪ از این خرج', { p: toFa(pct) });
-}
-
-// به‌روزرسانیِ درصدهای زنده بدونِ بازسازیِ کلِ شیت (تا تایپ در فیلد قطع نشود)
-export function paintPlanSplitPcts() {
-  const ms = members();
-  for (const m of ms) {
-    const el = document.getElementById('plPct_' + m.id);
-    if (el) el.textContent = plPlanPctText(planSplit, m.id);
+// تازه‌کردنِ یک ردیف بدونِ دست‌زدن به بقیه (تا تایپ در فیلد قطع نشود)
+function plSplitRowRefresh(id) {
+  const e = plSplitEntry(id);
+  const inp = document.getElementById('plSplitIn_' + id);
+  if (inp) inp.value = e.fixed != null ? plFixedToView(e.fixed) : Number(e.w) || 0;
+  const row = document.getElementById('plSplitRow_' + id);
+  if (row) {
+    const btns = row.querySelectorAll('.sp-seg button');
+    if (btns[0]) btns[0].classList.toggle('on', e.fixed == null);
+    if (btns[1]) btns[1].classList.toggle('on', e.fixed != null);
   }
 }
 
-export function plSplitEqual() {
-  planSplit = members().map((m) => ({ id: m.id, w: 1 }));
-  plOpenSplitSheet();
+// پیش‌نمایشِ زندهٔ سهمِ نهاییِ هر نفر + جمعِ سهمِ ثابت و باقیمانده
+function plSplitPaint() {
+  const totalBase = plSplitAmount() * plSplitRate();
+  const alloc = allocShares(planSplit, totalBase);
+  const cur = curName(plSplitCur());
+  for (const m of members()) {
+    const el = document.getElementById('plSplitLive_' + m.id);
+    if (!el) continue;
+    const s = alloc.shares.find((x) => x.id === m.id);
+    if (!s) {
+      el.textContent = tr('بدونِ سهم');
+      continue;
+    }
+    const amt = plFixedToView(s.amount);
+    const pct = totalBase > 0 ? Math.round((s.amount / totalBase) * 100) : 0;
+    const money = `${fmt(amt)} ${cur}`;
+    el.textContent =
+      s.fixed != null
+        ? tr('ثابت · {a} · {p}٪', { a: money, p: toFa(pct) })
+        : tr('{a} · {p}٪', { a: money, p: toFa(pct) });
+  }
+  const sum = document.getElementById('plSplitSum');
+  if (sum) {
+    const fixedTxt = `${fmt(plFixedToView(alloc.fixedTotal))} ${cur}`;
+    const remainTxt = `${fmt(plFixedToView(alloc.remainder))} ${cur}`;
+    const warn =
+      alloc.over > 0
+        ? tr('مجموعِ سهمِ ثابت ({a}) از مبلغِ هر قسط ({b}) بیشتر است؛ سهم‌ها به نسبت کم می‌شوند.', {
+            a: fixedTxt,
+            b: `${fmt(plFixedToView(totalBase))} ${cur}`,
+          })
+        : '';
+    sum.innerHTML = splitSumHtml(fixedTxt, remainTxt, warn);
+  }
+}
+
+export function plSplitSet(id, v) {
+  const e = plSplitEntry(id);
+  const n = Math.max(0, Number(v) || 0);
+  if (e.fixed != null) e.fixed = plFixedToBase(n);
+  else e.w = n;
   paintPlanShared();
-  paintPlanSplitPcts();
+  plSplitPaint();
+}
+
+// عوض‌کردنِ روشِ سهمِ یک نفر: وزنی ⇄ مبلغِ ثابت
+export function plSplitMode(id, mode) {
+  const e = plSplitEntry(id);
+  if (mode === 'fixed') {
+    if (e.fixed == null) {
+      // پیش‌فرض: سهمِ وزنیِ فعلیِ او (تا عدد از پاکت درنیاید)
+      const alloc = allocShares(planSplit, plSplitAmount() * plSplitRate());
+      const s = alloc.shares.find((x) => x.id === id);
+      e.fixed = s ? s.amount : 0;
+    }
+  } else {
+    e.fixed = null;
+    if (!(Number(e.w) > 0)) e.w = 1;
+  }
+  plSplitRowRefresh(id);
+  paintPlanShared();
+  plSplitPaint();
+}
+
+// برداشتنِ همهٔ سهمِ ثابت‌ها (برگشت به تقسیمِ وزنی)
+export function plSplitClearFixed() {
+  for (const e of planSplit) e.fixed = null;
+  plSplitRepaint();
+  paintPlanShared();
+}
+
+export function plSplitEqual() {
+  planSplit = members().map((m) => ({ id: m.id, w: 1, fixed: null }));
+  plSplitRepaint();
+  paintPlanShared();
 }
 
 export function plSplitMine() {
   const me = myMemberId() || (members()[0] || {}).id || '';
-  planSplit = me ? [{ id: me, w: 1 }] : [];
-  plOpenSplitSheet();
+  planSplit = me ? [{ id: me, w: 1, fixed: null }] : [];
+  plSplitRepaint();
   paintPlanShared();
-  paintPlanSplitPcts();
 }
 
 export function plPayerChanged(v) {
   planPayer = v || '';
   paintPlanShared();
+}
+
+// ── شیتِ تقسیمِ سهم (مشترکِ تراکنش و طرح) ────────────────────────────────────
+// هر عضو یا «وزنی» است (سهمش از وزن می‌آید) یا «سهمِ ثابت» دارد (مبلغِ معین).
+// سهمِ ثابت اول از کل کم می‌شود و باقیمانده با وزنِ بقیه پخش می‌شود.
+// prefix نامِ تابع‌های سراسری است ('tx' یا 'pl').
+export function splitMemberRowHtml(prefix, m, mode, val, liveText) {
+  return `<div class="sp-row" id="${prefix}SplitRow_${m.id}">
+    <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
+    <div class="sp-main">
+      <div class="sp-name">${esc(m.name)}</div>
+      <div class="small muted" id="${prefix}SplitLive_${m.id}">${liveText || ''}</div>
+    </div>
+    <div class="sp-ctl">
+      <div class="seg sp-seg">
+        <button type="button" class="${mode === 'fixed' ? '' : 'on'}" onclick="${prefix}SplitMode('${m.id}','weight')">${tr('وزن')}</button>
+        <button type="button" class="${mode === 'fixed' ? 'on' : ''}" onclick="${prefix}SplitMode('${m.id}','fixed')">${tr('ثابت')}</button>
+      </div>
+      <input class="input sp-in" id="${prefix}SplitIn_${m.id}" type="number" step="any" min="0" inputmode="decimal" value="${val}" oninput="${prefix}SplitSet('${m.id}', this.value)">
+    </div>
+  </div>`;
+}
+
+// خلاصهٔ زندهٔ تقسیم: سهمِ ثابت، باقیماندهٔ وزنی و هشدارِ بیشتر از کل
+export function splitSumHtml(fixedTxt, remainTxt, warnTxt) {
+  return `<div class="sp-sum">
+    <div class="sp-sum-row"><span>${tr('سهمِ ثابت')}</span><b>${fixedTxt}</b></div>
+    <div class="sp-sum-row"><span>${tr('باقیمانده (با وزن)')}</span><b>${remainTxt}</b></div>
+    ${warnTxt ? `<div class="sp-warn">${icon('info')}<span>${warnTxt}</span></div>` : ''}
+  </div>`;
+}
+
+// خلاصهٔ کوتاهِ روشِ تقسیم (برای فرمِ تراکنش و طرح): «بابا ۳۰۰ هزار ثابت · مامان وزنی»
+export function splitNamesText(entries) {
+  const sh = splitOf({ shared: true, split: entries || [] });
+  const names = sh
+    .filter((x) => memberName(x.id))
+    .map((x) => `${memberName(x.id)} ${x.fixed != null ? tr('ثابت') : toFa(x.w)}`);
+  return names.join(' · ');
 }
 
 // ── مدیریتِ اعضا (شیت) ───────────────────────────────────────────────────────

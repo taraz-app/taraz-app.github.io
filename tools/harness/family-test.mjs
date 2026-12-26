@@ -353,7 +353,7 @@ check('با تایپِ ۲، راهنما به‌روز شد', /۲/.test(($('famW
 window.eval("closeModal()");
 await app.wait(30);
 
-// ── ۱۸. درصدِ زنده در شیتِ تقسیمِ سهم ───────────────────────────────────
+// ── ۱۸. پیش‌نمایشِ زنده در شیتِ تقسیمِ سهم ────────────────────────────────
 forms.openTxForm(null, { full: true });
 await app.wait(60);
 window.eval("txSharedToggle()");
@@ -361,18 +361,26 @@ await app.wait(30);
 window.eval("txOpenSplitSheet()");
 await app.wait(60);
 const sub = app.subHtml();
-check('شیتِ تقسیم درصدِ هر عضو را نشان می‌دهد', /٪ از این خرج/.test(sub), sub.slice(0, 300));
-check('راهنمای شیتِ تقسیم می‌گوید عدد نسبی است', /نسبی/.test(sub), sub.slice(0, 300));
+check('شیتِ تقسیم سهمِ هر عضو را زنده نشان می‌دهد', /txSplitLive_/.test(sub), sub.slice(0, 300));
+check('شیتِ تقسیم درصدِ هر عضو را نشان می‌دهد', /٪/.test(sub), sub.slice(0, 300));
+check('شیتِ تقسیم روشِ وزنی/ثابت را دارد', /txSplitMode/.test(sub) && /ثابت/.test(sub), sub.slice(0, 300));
+check('راهنمای شیتِ تقسیم می‌گوید وزن نسبی است', /وزنی/.test(sub), sub.slice(0, 300));
 
-// ── ۱۹. ترجمهٔ انگلیسیِ رشته‌های تازهٔ وزن ────────────────────────────────
+// ── ۱۹. ترجمهٔ انگلیسیِ رشته‌های تازهٔ وزن و سهمِ ثابت ────────────────────
 const EN_WEIGHT = [
   'وزن {w} یعنی {p}٪ از خرجِ مشترک (مجموعِ وزن‌ها: {t}). این عدد نسبی است، نه درصد.',
   'وزن باید بزرگ‌تر از صفر باشد.',
   'وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد. این عدد نسبی است — مثلاً ۲ یعنی دو برابرِ کسی که وزنش ۱ است.',
   '{p}٪ از این خرج', 'بدونِ سهم',
+  'وزن', 'ثابت', 'حذفِ سهمِ ثابت', 'سهمِ ثابت', 'باقیمانده (با وزن)',
+  'روشِ هر کس را انتخاب کن: وزنی (نسبت) یا مبلغِ ثابت. سهمِ ثابت اول از کل کم می‌شود و باقیمانده با وزن پخش می‌شود.',
+  'مجموعِ سهمِ ثابت ({a}) از کلِ مبلغ ({b}) بیشتر است؛ سهم‌ها به نسبت کم می‌شوند.',
+  'مجموعِ سهمِ ثابت ({a}) از مبلغِ هر قسط ({b}) بیشتر است؛ سهم‌ها به نسبت کم می‌شوند.',
+  '{a} · {p}٪', 'ثابت · {a} · {p}٪',
+  'همهٔ قسط‌های این طرح و پیش‌پرداختش مشترک حساب می‌شوند و همه یک روشِ تقسیم دارند. اصلِ وام درآمدِ توست و مشترک نمی‌شود.',
 ];
 const missW = EN_WEIGHT.filter((k) => !enUi[k]);
-check('رشته‌های تازهٔ وزن ترجمهٔ انگلیسی دارند', missW.length === 0, missW.join(' | '));
+check('رشته‌های تازهٔ وزن و سهمِ ثابت ترجمهٔ انگلیسی دارند', missW.length === 0, missW.join(' | '));
 const leakW = EN_WEIGHT.filter((k) => enUi[k] && /[\u0600-\u06FF]/.test(enUi[k]));
 check('ترجمهٔ انگلیسیِ وزن فارسی ندارد', leakW.length === 0, leakW.join(' | '));
 
@@ -507,7 +515,7 @@ check('بلوکِ سهم‌کنندگان ظاهر شد', /plSharedWrap/.test(sh
 window.eval('plOpenSplitSheet()');
 await app.wait(40);
 check('شیتِ تقسیمِ طرح باز شد', /plSplitSet/.test(app.subHtml()), app.subHtml().slice(0, 300));
-check('شیتِ تقسیم درصدِ زنده نشان می‌دهد', /plPct_/.test(app.subHtml()), app.subHtml().slice(0, 300));
+check('شیتِ تقسیم درصدِ زنده نشان می‌دهد', /plSplitLive_/.test(app.subHtml()), app.subHtml().slice(0, 300));
 check('شیتِ تقسیم پرداخت‌کننده دارد', /plPayerSel/.test(app.subHtml()));
 
 // وزن‌ها: عضوِ اول ۲ و بقیه ۱ ⇒ ۵۰٪ / ۲۵٪ / ۲۵٪ / ۲۵٪
@@ -515,7 +523,7 @@ const W = [2, 1, 1, 1];
 F.forEach((m, i) => fam.plSplitSet(m.id, W[i] !== undefined ? W[i] : 1));
 await app.wait(20);
 const pctTxt = app.subHtml();
-const pctEls = [...app.window.document.querySelectorAll('[id^="plPct_"]')].map((e) => e.textContent);
+const pctEls = [...app.window.document.querySelectorAll('[id^="plSplitLive_"]')].map((e) => e.textContent);
 const mid = fam.members()[0].id;
 check('درصدِ زندهٔ سهم‌ها درست است', pctEls[0] && /۴۰٪/.test(pctEls[0]) && pctEls[1] && /۲۰٪/.test(pctEls[1]), pctEls.join(' | '));
 window.eval('plCloseSplitSheet()');
@@ -538,7 +546,8 @@ await app.wait(60);
 const rowTx = st.state.transactions.find((t) => t.planId === plan.id && t.planRowId === row.id);
 check('تراکنشِ قسط ساخته شد', !!rowTx, 'tx not found');
 check('تراکنشِ قسط «مشترک» است', rowTx && rowTx.shared === true);
-check('تراکنشِ قسط سهم‌بندیِ طرح را دارد', rowTx && Array.isArray(rowTx.split) && rowTx.split.length === F.length, JSON.stringify(rowTx && rowTx.split));
+check('سهمِ قسط از خودِ طرح می‌آید (نه کپی در سند)', rowTx && Array.isArray(rowTx.split) && rowTx.split.length === 0, JSON.stringify(rowTx && rowTx.split));
+check('سهمِ قسط از طرح خوانده می‌شود', fam.splitShares(rowTx).length === F.length, String(fam.splitShares(rowTx).length));
 check('تراکنشِ قسط پرداخت‌کننده دارد', rowTx && rowTx.payerId === plan.payerId);
 check('تراکنشِ قسط نشانِ طرح دارد', rowTx && rowTx.planTag && /قسط/.test(rowTx.planTag), rowTx && rowTx.planTag);
 

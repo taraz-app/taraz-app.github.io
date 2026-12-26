@@ -5,6 +5,8 @@ import { langInfo } from './i18n.js';
 import { isEncrypted, isUnlocked, persist as persistEncrypted } from './securestore.js';
 
 export const KEY = 'capital_app_v1';
+// نسخهٔ مهاجرتِ سهم‌بندی (هر رکوردِ مشترکِ قدیمی snapshotِ مستقل می‌گیرد)
+export const SPLIT_SNAPSHOT_VERSION = 1;
 
 // ── الگوهای سهم پاکت‌ها (جمع همیشه ۱۰۰) ──
 // standard پیش‌فرض همه؛ بقیه پیشنهاد می‌شوند و هرگز خودکار اعمال نمی‌شوند
@@ -222,6 +224,7 @@ export function defaultState() {
     customCurrencies: [],
     members: [],
     familyNotices: [],
+    splitSnapshotVersion: 0,
     updatedAt: 0,
     rev: 0,
   };
@@ -250,6 +253,8 @@ for (const mk of Object.keys(state.budgets || {})) {
   if (b && b.family !== undefined) delete b.family;
 }
 syncBase();
+// مهاجرتِ سهم‌بندی: رکوردهای مشترکِ قدیمی snapshotِ مستقلِ خودشان را می‌گیرند
+if (ensureSplitSnapshots()) persistLocal();
 export function syncBase() {
   setBookCalendar(state.calendar || 'jalali');
   // کلید ماه تراکنش‌ها همیشه بر اساس تقویم همین دفتر (پس از تغییر دفتر/ادغام قدیمی)
@@ -302,6 +307,7 @@ export function replaceState(next, { markDirty } = {}) {
   state = Object.assign(defaultState(), next);
   monthsCache = null;
   clearRefundCache();
+  ensureSplitSnapshots();
   syncBase();
   if (markDirty) touchMeta();
   persistLocal();
@@ -331,6 +337,13 @@ export function addCustomCurrency(name) {
 export function rateOf(cur) {
   return !cur || cur === baseCur() ? 1 : state.rates[cur] || 0;
 }
+// نرخِ مؤثرِ یک حساب (اگر نرخش ناشناخته باشد ۱ در نظر گرفته می‌شود تا محاسبهٔ
+// سهم‌ها به بی‌نهایت یا صفرِ بی‌معنا نرسد)
+export function accountRate(a) {
+  if (!a || !a.currency) return 1;
+  const r = rateOf(a.currency);
+  return r > 0 ? r : 1;
+}
 
 // تغییر واحد پایه: همهٔ نرخ‌ها با نرخِ واحد جدید بازمحاسبه می‌شوند؛ بودجه‌ها تبدیل می‌شوند.
 // newRate = چند واحدِ پایهٔ فعلی = ۱ واحدِ جدید (اگر قبلاً نرخ داشته باشد از همان استفاده می‌شود)
@@ -349,6 +362,15 @@ export function changeBaseCurrency(next, newRate) {
     const b = state.budgets[mk];
     if (b && b.amount) b.amount = tidy(b.amount / r);
   }
+  // سهمِ ثابتِ ذخیره‌شده هم به واحدِ پایهٔ جدید تبدیل می‌شود
+  const convFixed = (list) => {
+    for (const it of list || []) {
+      if (!it || !Array.isArray(it.split)) continue;
+      for (const s of it.split) if (s && s.fixed != null) s.fixed = tidy(s.fixed / r);
+    }
+  };
+  convFixed(state.transactions);
+  convFixed(state.installments);
   addCustomCurrency(next);
   state.baseCurrency = next;
   syncBase();
@@ -560,45 +582,136 @@ export function famMembers() {
 export function isShared(t) {
   return !!(t && t.shared);
 }
+// گردکردن تا دو رقمِ اعشار
+function r2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+// منبعِ سهمِ یک تراکنش: برای قسط‌های طرح، خودِ طرح است — تا همهٔ قسط‌های
+// آن طرح (حتی پرداخت‌شده‌ها) یک تقسیمِ واحد داشته باشند.
+// سهمِ هر رکورد snapshotِ مستقلِ خودش است؛ فقط قسط‌های طرح از طرح می‌خوانند.
+function rawSplitOf(t) {
+  if (t && t.planId) {
+    const plans = state.installments || [];
+    const p = plans.find((x) => x && x.id === t.planId);
+    if (p && p.shared) return Array.isArray(p.split) ? p.split : [];
+  }
+  return t && Array.isArray(t.split) ? t.split : [];
+}
 // سهم‌بندیِ نرمال‌شده: اگر رکورد سهمِ ذخیره‌شده نداشته باشد، همهٔ اعضا با وزنشان
+// ورودی: {id, w, fixed?} — fixed یعنی سهمِ ثابتِ آن عضو (به واحدِ پایه)
 export function splitOf(t) {
   const ms = famMembers();
   if (!ms.length) return [];
-  const raw = t && Array.isArray(t.split) ? t.split : [];
+  const raw = rawSplitOf(t);
   const out = [];
   for (const m of ms) {
     const r = raw.find((x) => x && x.id === m.id);
     let w;
-    if (r) w = Number(r.w) || 0;
-    else w = raw.length ? 0 : Number(m.weight) || 1;
-    if (w > 0) out.push({ id: m.id, w });
+    let fixed = null;
+    if (r) {
+      w = Number(r.w) || 0;
+      // سهمِ ثابتِ صفر یعنی «مبلغِ ثابت ندارد» ⇒ وزنی حساب می‌شود
+      fixed = r.fixed != null && Number(r.fixed) > 0 ? Number(r.fixed) : null;
+    } else {
+      w = raw.length ? 0 : Number(m.weight) || 1;
+    }
+    if (w > 0 || fixed != null) out.push({ id: m.id, w, fixed });
   }
   return out;
+}
+// پخشِ مبلغ بین اعضا: اول سهمِ ثابت‌ها از کل کم می‌شود، بعد باقیمانده با وزنِ
+// اعضای بدونِ سهمِ ثابت پخش می‌شود. گردکردنِ نهایی به سهمِ آخر می‌رسد تا
+// مجموعِ سهم‌ها دقیقاً برابرِ مبلغِ کل باشد.
+// ورودی: entries = [{id, w, fixed?}] و total — هر دو به «واحدِ پایه» (تومان)
+// خروجی: {shares:[{id,w,fixed,amount}], fixedTotal, remainder, leftover, over}
+//   fixedTotal = جمعِ سهمِ ثابت‌ها · remainder = آنچه با وزن پخش می‌شود
+//   over = مقداری که سهمِ ثابت‌ها از کل بیشتر است (سهم‌ها به نسبت کم می‌شوند)
+export function allocShares(entries, total) {
+  const T = Math.max(0, Number(total) || 0);
+  const out = (entries || [])
+    .map((e) => ({
+      id: e && e.id,
+      w: Math.max(0, Number(e && e.w) || 0),
+      // سهمِ ثابتِ صفر یعنی «مبلغِ ثابت ندارد» ⇒ وزنی حساب می‌شود
+      fixed: e && e.fixed != null && Number(e.fixed) > 0 ? Number(e.fixed) : null,
+      amount: 0,
+    }))
+    .filter((e) => e.id && (e.w > 0 || e.fixed != null));
+  if (!out.length) return { shares: [], fixedTotal: 0, remainder: T, leftover: T, over: 0 };
+  const fixedRows = out.filter((o) => o.fixed != null);
+  const wRows = out.filter((o) => o.fixed == null);
+  // جمعِ سهمِ ثابت‌ها نباید از کل بیشتر شود ⇒ اگر شد، به نسبت کوچک می‌شوند
+  const fixedSum = fixedRows.reduce((s, o) => s + o.fixed, 0);
+  const over = fixedSum > T ? r2(fixedSum - T) : 0;
+  const scale = fixedSum > T && fixedSum > 0 ? T / fixedSum : 1;
+  let fixedTotal = 0;
+  for (const o of fixedRows) {
+    o.fixed = scale < 1 ? r2(o.fixed * scale) : o.fixed;
+    o.amount = o.fixed;
+    fixedTotal = r2(fixedTotal + o.fixed);
+  }
+  const remainder = Math.max(0, r2(T - fixedTotal));
+  const wTotal = wRows.reduce((s, o) => s + o.w, 0);
+  let acc = 0;
+  wRows.forEach((o, i) => {
+    let v;
+    if (i === wRows.length - 1) v = r2(remainder - acc); // گردکردنِ نهایی روی این سهم
+    else {
+      v = wTotal > 0 ? r2((remainder * o.w) / wTotal) : 0;
+      acc = r2(acc + v);
+    }
+    o.amount = v;
+  });
+  // اگر همه سهم‌ها ثابت بودند (یا گردکردن ته‌مانده داشت) ⇒ باقیمانده به آخرین سهم می‌رسد
+  let assigned = out.reduce((s, o) => s + o.amount, 0);
+  const leftover = r2(T - assigned);
+  if (leftover !== 0) {
+    const last = out[out.length - 1];
+    last.amount = r2(last.amount + leftover);
+    assigned = r2(assigned + leftover);
+  }
+  return { shares: out, fixedTotal, remainder, leftover: r2(T - assigned), over };
 }
 // سهمِ هر عضو به تومان؛ باقیماندهٔ گردکردن به آخرین نفر می‌رسد
 export function splitShares(t) {
   const sh = splitOf(t);
-  const tot = sh.reduce((s, x) => s + x.w, 0);
-  if (!tot) return [];
+  if (!sh.length) return [];
   const amount = txAmountToman(t) || 0;
-  const out = [];
-  let acc = 0;
-  sh.forEach((x, i) => {
-    let v;
-    if (i === sh.length - 1) v = Math.round((amount - acc) * 100) / 100;
-    else {
-      v = Math.round((amount * x.w) / tot * 100) / 100;
-      acc += v;
-    }
-    out.push({ id: x.id, amount: v, w: x.w });
-  });
-  return out;
+  return allocShares(sh, amount).shares.map((s) => ({ id: s.id, amount: s.amount, w: s.w, fixed: s.fixed }));
 }
 // سهمِ یک عضو از یک رکوردِ مشترک (به تومان)
 export function shareOf(t, memberId) {
   if (!isShared(t) || !memberId) return 0;
   const s = splitShares(t).find((x) => x.id === memberId);
   return s ? s.amount : 0;
+}
+
+// ── مهاجرتِ سهم‌بندی ────────────────────────────────────────────────────────
+// رکوردهای مشترکِ قدیمی «split» نداشتند و هر بار وزنِ روزِ نگاه‌کردن را می‌گرفتند.
+// حالا هر رکورد سهمِ خودش را snapshot می‌کند: عوض‌کردنِ وزنِ یک عضو، تاریخِ
+// رکوردهای قدیمی را دیگر تغییر نمی‌دهد. این کار یک‌بار انجام می‌شود و ماندگار است.
+// قسط‌های طرح استثنا هستند: سهمِ آن‌ها از خودِ طرح می‌آید.
+export function ensureSplitSnapshots() {
+  if (!state) return false;
+  const ms = famMembers();
+  const snap = () => ms.map((m) => ({ id: m.id, w: Math.max(0, Number(m.weight) || 0) }));
+  let changed = false;
+  for (const t of state.transactions || []) {
+    if (!t || !t.shared || Array.isArray(t.split)) continue;
+    if (t.planId) continue;
+    t.split = snap();
+    changed = true;
+  }
+  for (const p of state.installments || []) {
+    if (!p || !p.shared || Array.isArray(p.split)) continue;
+    p.split = snap();
+    changed = true;
+  }
+  if (state.splitSnapshotVersion !== SPLIT_SNAPSHOT_VERSION) {
+    state.splitSnapshotVersion = SPLIT_SNAPSHOT_VERSION;
+    changed = true;
+  }
+  return changed;
 }
 
 // پرداخت‌کننده: پول از کدام جیب بیرون آمد.
@@ -615,15 +728,22 @@ export function accountOwnerId(a) {
   return (a && a.ownerId) || '';
 }
 
-// نسبتِ سهمِ یک عضو از یک سند (۰ تا ۱)
+// نسبتِ سهمِ یک عضو از یک سند (۰ تا ۱) — با احتسابِ مبلغِ ثابت
 export function memberShareRatio(t, memberId) {
   if (!t || !memberId) return 0;
   if (isShared(t)) {
     const sh = splitOf(t);
-    const tot = sh.reduce((s, x) => s + x.w, 0);
-    if (!tot) return 0;
+    if (!sh.length) return 0;
+    const total = txAmountToman(t) || 0;
+    if (total > 0) {
+      const alloc = allocShares(sh, total);
+      const s = alloc.shares.find((x) => x.id === memberId);
+      return s ? s.amount / total : 0;
+    }
+    const wsum = sh.reduce((a, x) => a + (x.fixed != null ? 0 : x.w), 0);
+    if (!wsum) return 0;
     const c = sh.find((x) => x.id === memberId);
-    return c ? c.w / tot : 0;
+    return c ? c.w / wsum : 0;
   }
   const who = t.forId || payerOf(t);
   return who === memberId ? 1 : 0;
@@ -649,18 +769,21 @@ export function consumersOf(t, baseAmount) {
   const amount = baseAmount != null ? baseAmount : txAmountToman(t) || 0;
   if (isShared(t)) {
     const sh = splitOf(t);
-    const tot = sh.reduce((s, x) => s + x.w, 0);
-    if (!tot) return [];
-    let acc = 0;
+    if (!sh.length) return [];
+    const total = txAmountToman(t) || 0;
+    // سهمِ ثابت اول از کل کم می‌شود، باقیمانده با وزن‌ها پخش می‌شود
+    const alloc = allocShares(sh, total);
+    if (!alloc.shares.length) return [];
     const out = [];
-    sh.forEach((x, i) => {
+    let acc = 0;
+    alloc.shares.forEach((s, i) => {
       let v;
-      if (i === sh.length - 1) v = Math.round((amount - acc) * 100) / 100;
+      if (i === alloc.shares.length - 1) v = r2(amount - acc);
       else {
-        v = Math.round((amount * x.w) / tot * 100) / 100;
-        acc += v;
+        v = r2(total > 0 ? (amount * s.amount) / total : 0);
+        acc = r2(acc + v);
       }
-      out.push({ id: x.id, amount: v, w: x.w });
+      out.push({ id: s.id, amount: v, w: s.w, fixed: s.fixed });
     });
     return out;
   }

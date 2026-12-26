@@ -34,11 +34,12 @@ import {
   accountGroups, activeAccounts, archivedAccounts,
   displayTxs,
   institutionOf, baseCur, rateOf, incomeIn,
-  isRefundTx, isReversed, refundedToman, refundedInTxUnit, invoiceLineRemain } from './state.js';
+  isRefundTx, isReversed, refundedToman, refundedInTxUnit, invoiceLineRemain,
+  allocShares, accountRate } from './state.js';
 import { t as tr } from './i18n.js';
 import { titleChipsHtml, subChipsHtml, lookupTitle, learnTitle, subsFor, subLabel, subTotals } from './subs.js';
 import { pickSub } from './subsui.js';
-import { members, hasFamily, memberById, myMemberId, memberName, colorOf, splitOf, splitShares, shareOf, isShared, hasActiveSharedAccount, addFamilyNotice } from './family.js';
+import { members, hasFamily, memberById, myMemberId, memberName, colorOf, splitOf, splitShares, shareOf, isShared, hasActiveSharedAccount, addFamilyNotice, splitMemberRowHtml, splitSumHtml, splitNamesText } from './family.js';
 import { accountOwnerId, payerOf } from './state.js';
 
 const LAST_ACCT_KEY = 'capital_last_account';
@@ -288,7 +289,13 @@ export function openTxForm(tx, opts) {
   txSub = tx && !isInvoice(tx) ? tx.sub || '' : (pre.sub || '');
   txTags = tx && Array.isArray(tx.tags) ? tx.tags.slice() : [];
   txShared = !!(tx && tx.shared);
-  txSplit = tx && Array.isArray(tx.split) ? tx.split.map((x) => ({ id: x.id, w: Number(x.w) || 0 })) : [];
+  txSplit = tx && Array.isArray(tx.split)
+    ? tx.split.map((x) => ({
+        id: x.id,
+        w: Math.max(0, Number(x.w) || 0),
+        fixed: x.fixed != null && Number(x.fixed) > 0 ? Number(x.fixed) : null,
+      }))
+    : [];
   txPayer = (tx && tx.payerId) || '';
 
   const selectedAccountId = tx ? tx.accountId : pre.accountId || lastAccountId();
@@ -423,8 +430,7 @@ function txMemberOptions(sel) {
 // خلاصهٔ حالتِ مشترک داخلِ فرم
 function txSharedBlockHtml() {
   if (!txShared) return '';
-  const sh = splitOf({ shared: true, split: txSplit });
-  const names = sh.map((x) => `${memberName(x.id)} ${toFa(x.w)}`).join(' · ');
+  const names = splitNamesText(txSplit);
   const acc = accountById((document.getElementById('txAccount') || {}).value);
   return `<div class="row" style="justify-content:space-between;align-items:center;gap:8px">
     <div style="font-weight:600">${icon('user')} ${tr('سهم‌کنندگان')}</div>
@@ -468,7 +474,7 @@ export function txSharedToggle() {
   }
   txShared = !txShared;
   if (txShared) {
-    if (!txSplit.length) txSplit = members().map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
+    if (!txSplit.length) txSplit = members().map((m) => ({ id: m.id, w: Number(m.weight) || 1, fixed: null }));
     if (!txPayer) txPayer = myMemberId() || (members()[0] || {}).id || '';
   } else {
     // مشترک خاموش شد: اگر «بدون حساب» مانده بود، یک حسابِ شخصی بردار
@@ -532,29 +538,58 @@ export function txPaintShared() {
   }
 }
 
+// ── واحدهای شیتِ تقسیمِ سهمِ تراکنش ─────────────────────────────────────────
+// واحدِ نمایش = واحدِ حسابِ انتخابی؛ ذخیره = واحدِ پایه (تومان). تبدیل صریح است.
+function txSplitAcc() {
+  const sel = document.getElementById('txAccount');
+  return accountById((sel || {}).value) || null;
+}
+function txSplitRate() {
+  return accountRate(txSplitAcc());
+}
+function txSplitCur() {
+  const a = txSplitAcc();
+  return a ? a.currency : baseCur();
+}
+// مبلغِ تراکنش (واحدِ حساب) — پیش‌نمایشِ تقسیم بر پایهٔ آن است
+function txSplitAmount() {
+  const el = document.getElementById('txAmount');
+  return Math.max(0, Number((el || {}).value) || 0);
+}
+function txFixedToBase(v) {
+  return Math.round(Math.max(0, Number(v) || 0) * txSplitRate() * 100) / 100;
+}
+function txFixedToView(v) {
+  const r = txSplitRate();
+  return r > 0 ? Math.round((Number(v) || 0) / r * 100) / 100 : Number(v) || 0;
+}
+function txSplitEntry(id) {
+  let e = txSplit.find((x) => x.id === id);
+  if (!e) {
+    e = { id, w: 0, fixed: null };
+    txSplit.push(e);
+  }
+  return e;
+}
+
+// شیتِ تقسیمِ خرجِ مشترک
 export function txOpenSplitSheet() {
   const ms = members();
   if (!ms.length) {
     toast(tr('اول اعضای خانواده را اضافه کن'));
     return;
   }
-  const cur = txSplit.length ? txSplit : ms.map((m) => ({ id: m.id, w: Number(m.weight) || 1 }));
+  if (!txSplit.length) txSplit = ms.map((m) => ({ id: m.id, w: Number(m.weight) || 1, fixed: null }));
   openSubModal(`
     <button class="x" onclick="txCloseSplitSheet()" aria-label="${tr('بستن')}">${icon('x')}</button>
     <h2>${tr('سهمِ خرجِ مشترک')}</h2>
-    <div class="small muted" style="margin:-6px 0 12px">${tr('وزنِ هر کس را بنویس؛ صفر یعنی سهمی ندارد. این عدد نسبی است — مثلاً ۲ یعنی دو برابرِ کسی که وزنش ۱ است.')}</div>
-    ${ms.map((m) => {
-      const r = cur.find((x) => x.id === m.id);
-      const w = r ? r.w : 0;
-      return `<div class="row" style="align-items:center;gap:8px;margin-bottom:8px">
-        <span class="ib" style="background:${colorOf(m.id)}22;color:${colorOf(m.id)}">${icon('user')}</span>
-        <div style="flex:1;min-width:0">${esc(m.name)}<div class="small muted" id="txSplitPct_${m.id}">${txSplitPctText(cur, m.id)}</div></div>
-        <input class="input" style="width:88px;text-align:center" type="number" step="any" min="0" inputmode="decimal" value="${w}" oninput="txSplitSet('${m.id}', this.value)">
-      </div>`;
-    }).join('')}
+    <div class="small muted" style="margin:-6px 0 10px">${tr('روشِ هر کس را انتخاب کن: وزنی (نسبت) یا مبلغِ ثابت. سهمِ ثابت اول از کل کم می‌شود و باقیمانده با وزن پخش می‌شود.')}</div>
+    <div id="txSplitRows">${txSplitRowsHtml()}</div>
+    <div id="txSplitSum"></div>
     <div class="row" style="gap:6px;margin-top:4px">
       <button type="button" class="btn sm" style="flex:1" onclick="txSplitEqual()">${tr('برابر')}</button>
       <button type="button" class="btn sm" style="flex:1" onclick="txSplitMine()">${tr('فقط خودم')}</button>
+      <button type="button" class="btn sm" style="flex:1" onclick="txSplitClearFixed()">${tr('حذفِ سهمِ ثابت')}</button>
     </div>
     <div class="field" style="margin-top:12px"><label>${tr('پرداخت‌کننده')}</label>
       <select class="input" id="txPayerSel" onchange="txPayerChanged(this.value)">
@@ -563,24 +598,7 @@ export function txOpenSplitSheet() {
     </div>
     <button class="btn primary block" onclick="txCloseSplitSheet()">${tr('ثبت')}</button>
   `);
-}
-
-// درصدِ هر عضو از وزن‌های فعلیِ این خرج
-function txSplitPctText(list, id) {
-  const tot = (list || []).reduce((s, x) => s + (Number(x.w) || 0), 0);
-  const r = (list || []).find((x) => x.id === id);
-  const w = r ? Number(r.w) || 0 : 0;
-  if (!(tot > 0)) return tr('بدونِ سهم');
-  return tr('{p}٪ از این خرج', { p: toFa(Math.round((w / tot) * 100)) });
-}
-
-// روزرسانیِ درصدهای زنده بدونِ بازسازیِ کلِ شیت (تا تایپ در فیلد قطع نشود)
-function txSplitPaintPcts() {
-  const ms = members();
-  for (const m of ms) {
-    const el = document.getElementById('txSplitPct_' + m.id);
-    if (el) el.textContent = txSplitPctText(txSplit, m.id);
-  }
+  txSplitPaint();
 }
 
 export function txCloseSplitSheet() {
@@ -588,25 +606,120 @@ export function txCloseSplitSheet() {
   txPaintShared();
 }
 
+function txSplitRowsHtml() {
+  return members()
+    .map((m) => {
+      const e = txSplit.find((x) => x.id === m.id);
+      // سهمِ ثابتِ صفر یعنی «مبلغِ ثابت ندارد» ⇒ وزنی
+      const fixed = e && e.fixed != null && Number(e.fixed) > 0 ? Number(e.fixed) : null;
+      const mode = fixed != null ? 'fixed' : 'weight';
+      const val = mode === 'fixed' ? txFixedToView(fixed) : e ? Number(e.w) || 0 : 0;
+      return splitMemberRowHtml('tx', m, mode, val, '');
+    })
+    .join('');
+}
+
+// بازسازیِ ردیف‌ها (وقتی روشِ یک نفر عوض می‌شود، مقدارِ ورودی هم عوض می‌شود)
+function txSplitRepaint() {
+  const wrap = document.getElementById('txSplitRows');
+  if (wrap) wrap.innerHTML = txSplitRowsHtml();
+  txSplitPaint();
+}
+
+// تازه‌کردنِ یک ردیف بدونِ دست‌زدن به بقیه (تا تایپ در فیلد قطع نشود)
+function txSplitRowRefresh(id) {
+  const e = txSplitEntry(id);
+  const inp = document.getElementById('txSplitIn_' + id);
+  if (inp) inp.value = e.fixed != null ? txFixedToView(e.fixed) : Number(e.w) || 0;
+  const row = document.getElementById('txSplitRow_' + id);
+  if (row) {
+    const btns = row.querySelectorAll('.sp-seg button');
+    if (btns[0]) btns[0].classList.toggle('on', e.fixed == null);
+    if (btns[1]) btns[1].classList.toggle('on', e.fixed != null);
+  }
+}
+
+// پیش‌نمایشِ زندهٔ سهمِ نهاییِ هر نفر + جمعِ سهمِ ثابت و باقیمانده
+function txSplitPaint() {
+  const totalBase = txSplitAmount() * txSplitRate();
+  const alloc = allocShares(txSplit, totalBase);
+  const cur = curName(txSplitCur());
+  for (const m of members()) {
+    const el = document.getElementById('txSplitLive_' + m.id);
+    if (!el) continue;
+    const s = alloc.shares.find((x) => x.id === m.id);
+    if (!s) {
+      el.textContent = tr('بدونِ سهم');
+      continue;
+    }
+    const amt = txFixedToView(s.amount);
+    const pct = totalBase > 0 ? Math.round((s.amount / totalBase) * 100) : 0;
+    const money = `${fmt(amt)} ${cur}`;
+    el.textContent =
+      s.fixed != null
+        ? tr('ثابت · {a} · {p}٪', { a: money, p: toFa(pct) })
+        : tr('{a} · {p}٪', { a: money, p: toFa(pct) });
+  }
+  const sum = document.getElementById('txSplitSum');
+  if (sum) {
+    const fixedTxt = `${fmt(txFixedToView(alloc.fixedTotal))} ${cur}`;
+    const remainTxt = `${fmt(txFixedToView(alloc.remainder))} ${cur}`;
+    const warn =
+      alloc.over > 0
+        ? tr('مجموعِ سهمِ ثابت ({a}) از کلِ مبلغ ({b}) بیشتر است؛ سهم‌ها به نسبت کم می‌شوند.', {
+            a: fixedTxt,
+            b: `${fmt(txFixedToView(totalBase))} ${cur}`,
+          })
+        : '';
+    sum.innerHTML = splitSumHtml(fixedTxt, remainTxt, warn);
+  }
+}
+
 export function txSplitSet(id, v) {
-  const w = Math.max(0, Number(v) || 0);
-  const i = txSplit.findIndex((x) => x.id === id);
-  if (i >= 0) txSplit[i].w = w;
-  else txSplit.push({ id, w });
+  const e = txSplitEntry(id);
+  const n = Math.max(0, Number(v) || 0);
+  if (e.fixed != null) e.fixed = txFixedToBase(n);
+  else e.w = n;
   txPaintShared();
-  txSplitPaintPcts();
+  txSplitPaint();
+}
+
+// عوض‌کردنِ روشِ سهمِ یک نفر: وزنی ⇄ مبلغِ ثابت
+export function txSplitMode(id, mode) {
+  const e = txSplitEntry(id);
+  if (mode === 'fixed') {
+    if (e.fixed == null) {
+      // پیش‌فرض: سهمِ وزنیِ فعلیِ او (تا عدد از پاکت درنیاید)
+      const alloc = allocShares(txSplit, txSplitAmount() * txSplitRate());
+      const s = alloc.shares.find((x) => x.id === id);
+      e.fixed = s ? s.amount : 0;
+    }
+  } else {
+    e.fixed = null;
+    if (!(Number(e.w) > 0)) e.w = 1;
+  }
+  txSplitRowRefresh(id);
+  txPaintShared();
+  txSplitPaint();
+}
+
+// برداشتنِ همهٔ سهمِ ثابت‌ها (برگشت به تقسیمِ وزنی)
+export function txSplitClearFixed() {
+  for (const e of txSplit) e.fixed = null;
+  txSplitRepaint();
+  txPaintShared();
 }
 
 export function txSplitEqual() {
-  txSplit = members().map((m) => ({ id: m.id, w: 1 }));
-  txOpenSplitSheet();
+  txSplit = members().map((m) => ({ id: m.id, w: 1, fixed: null }));
+  txSplitRepaint();
   txPaintShared();
 }
 
 export function txSplitMine() {
   const me = myMemberId() || (members()[0] || {}).id || '';
-  txSplit = me ? [{ id: me, w: 1 }] : [];
-  txOpenSplitSheet();
+  txSplit = me ? [{ id: me, w: 1, fixed: null }] : [];
+  txSplitRepaint();
   txPaintShared();
 }
 
@@ -1787,7 +1900,7 @@ export function saveTx() {
   const timeIn = ((document.getElementById('txTime') || {}).value || '').slice(0, 5);
   const prevTx = editingTxId ? state.transactions.find((x) => x.id === editingTxId) : null;
   const time = timeIn || (prevTx && prevTx.time) || nowHM();
-  if (txShared && !txSplit.some((x) => x.w > 0)) {
+  if (txShared && !txSplit.some((x) => x.w > 0 || (x.fixed != null && Number(x.fixed) > 0))) {
     toast(tr('سهم‌کننده انتخاب کن'));
     const sb = document.getElementById('txSharedBtn');
     if (sb) {
@@ -1807,7 +1920,12 @@ export function saveTx() {
     type,
     cat,
     shared: txShared ? true : false,
-    split: txShared ? txSplit.filter((x) => x.w > 0) : [],
+    // سهمِ ثابت هم به واحدِ پایه ذخیره می‌شود (پیش‌تر از این به واحدِ حساب بود)
+    split: txShared
+      ? txSplit
+          .filter((x) => x.w > 0 || (x.fixed != null && Number(x.fixed) > 0))
+          .map((x) => ({ id: x.id, w: Number(x.w) || 0, fixed: x.fixed != null ? Number(x.fixed) : null }))
+      : [],
     payerId: (() => {
       // پرداخت‌کننده از روی حسابِ انتخابی معلوم می‌شود (صاحبِ حساب)؛ فقط
       // وقتی ذخیره می‌شود که با مالکِ حساب فرق کند — وگرنه از خودِ حساب فهمیده

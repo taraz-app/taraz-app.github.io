@@ -18,7 +18,7 @@ import { apickHtml } from './acctpick.js';
 import { subChipsHtml, subsFor, subLabel } from './subs.js';
 import { pickSub } from './subsui.js';
 import {
-  hasFamily, setPlanShared, isPlanShared, getPlanSplit, getPlanPayer,
+  hasFamily, setPlanShared, isPlanShared, getPlanSplit, getPlanPayer, resetPlanSplit,
   planSharedToggle, paintPlanShared, plOpenSplitSheet, plCloseSplitSheet,
   plSplitSet, plSplitEqual, plSplitMine, plPayerChanged,
   planSplitNamesText,
@@ -225,9 +225,10 @@ function syncRowTx(p, r) {
     planId: p.id,
     planRowId: r.id,
     planTag: rowTag(p, r),
-    // قسطِ مشترک: تگ و سهم‌بندی از خودِ طرح می‌آید
+    // قسطِ مشترک: تگ از خودِ طرح می‌آید و سهم‌بندی هم در سطحِ طرح است
+    // (همهٔ قسط‌ها — حتی پرداخت‌شده‌ها — یک روشِ تقسیم دارند)
     shared: p.shared ? true : false,
-    split: p.shared ? (p.split || []) : [],
+    split: [],
     payerId: p.shared ? (p.payerId || '') : '',
   });
 }
@@ -452,6 +453,8 @@ export function openPlanForm(p, opts) {
     : (pre.lines || []).map((l) => Object.assign({ id: uid(), name: '', qty: '', unit: '', unitPrice: '', amount: 0, cat: 'need', sub: '' }, l));
   const acc = p ? p.accountId : pre.accountId || act[0].id;
   // طرحِ اقساط می‌تواند مشترک باشد: سهمش بین اعضای خانواده پخش می‌شود
+  // (سهم‌بندیِ طرحِ قبلی نباید به این طرح نشت کند)
+  resetPlanSplit();
   setPlanShared(!!(p && p.shared), p);
   openModal(`
     <button class="x" onclick="closeModal()" aria-label="${tr('بستن')}">${icon('x')}</button>
@@ -695,8 +698,13 @@ export function savePlan() {
   const note = (document.getElementById('plNote').value || '').trim();
   const stamp = Date.now();
   // حالتِ مشترک: تگ + سهم‌بندی + پرداخت‌کننده
+  // سهمِ ثابت هم به واحدِ پایه ذخیره می‌شود (پیش‌تر از این به واحدِ حساب بود)
   const planShared = isPlanShared();
-  const planSplit = planShared ? getPlanSplit().filter((x) => x.w > 0) : [];
+  const planSplit = planShared
+    ? getPlanSplit()
+        .filter((x) => x.w > 0 || (x.fixed != null && Number(x.fixed) > 0))
+        .map((x) => ({ id: x.id, w: Number(x.w) || 0, fixed: x.fixed != null ? Number(x.fixed) : null }))
+    : [];
   const planPayer = planShared ? (getPlanPayer() || '') : '';
   if (planShared && !planSplit.length) return toast(tr('سهم‌کننده انتخاب کن'));
 
