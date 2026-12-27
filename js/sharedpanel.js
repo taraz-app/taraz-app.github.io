@@ -313,7 +313,7 @@ export function openSharedInvite() {
   openModal(
     '<button class="x" onclick="openSharedPanel()" aria-label="' + esc(tr('بستن')) + '">' + icon('x') + '</button>' +
     '<h2>📤 ' + esc(tr('اشتراک‌گذاری با دیگری')) + '</h2>' +
-    '<p class="hint">' + esc(tr('ایمیلِ طرفِ دیگر را بنویس تا فایلِ مشترک در درایوِ او دیده شود. بعد از آن باید «رمزِ مشترک» را هم به او بدهی.')) + '</p>' +
+    '<p class="hint">' + esc(tr('ایمیلِ طرفِ دیگر را بنویس. فایلِ مشترک در درایوِ او به اشتراک گذاشته می‌شود و گوگل برایش ایمیل می‌فرستد. بعدش یک پیامِ آماده هم می‌سازیم که «رمزِ مشترک» داخلش هست — همان را بفرست.')) + '</p>' +
     '<div class="field"><label>' + esc(tr('ایمیلِ طرفِ دیگر')) + '</label>' +
     '<input class="input" id="shInviteEmail" type="email" dir="ltr" autocomplete="off" placeholder="name@example.com"></div>' +
     '<div class="hint" id="shInviteErr" style="display:none;color:#fb7185"></div>' +
@@ -321,6 +321,22 @@ export function openSharedInvite() {
     '<button class="btn primary block" style="margin-top:12px" onclick="sharedInviteDo()">' + esc(tr('اشتراک‌گذاری')) + '</button>' +
     '<div class="hint" style="margin-top:10px">' + esc(tr('نکته: با scopeِ «drive.file»، ایمیل به‌تنهایی کافی نیست. طرفِ دیگر باید فایل را یک‌بار با «انتخاب از درایو» یا «باز کردن با» به این اپ هم بدهد.')) + '</div>'
   );
+}
+
+// متنِ دعوت‌نامه. «رمزِ مشترک» داخلش هست ⇒ همان چیزی است که طرفِ دیگر
+// باید وارد کند. از ایمیلِ خودِ کاربر فرستاده می‌شود (mailto) چون
+// `emailMessage` در APIِ درایو با scopeِ drive.file قابلِ اتکا نیست.
+export function buildInviteMessage(passphrase, fileId) {
+  const appUrl =
+    (typeof location !== 'undefined' && location.origin ? location.origin : 'https://taraz-app.github.io') + '/';
+  const link = 'https://drive.google.com/file/d/' + fileId + '/view';
+  return {
+    subject: tr('دعوت به دفترِ مشترکِ تراز'),
+    body: tr(
+      'سلام،\n\nمن با تو یک «دفترِ مشترک» در تراز ساخته‌ام تا خرج‌های مشترکمان بین گوشی‌هایمان خودکار همگام شود.\n\nرمزِ مشترک: {p}\n\nبرای وصل شدن:\n۱) تراز را باز کن: {u}\n۲) با حسابِ گوگلِ خودت وارد شو\n۳) پروفایل ← «دفترِ مشترک» ← «پذیرفتنِ دفترِ مشترکِ دیگری»\n۴) «انتخابِ فایل از درایو» ← فایلِ {f} را انتخاب کن\n۵) رمزِ بالا را وارد کن و «پذیرفتن» را بزن\n\nفایلِ مشترک برایت در درایو فرستاده شده (گوگل برایت ایمیل فرستاده). اگر در درایویت نیست، این لینک را باز کن: {l}\n\nفقط بخشِ مشترکِ خرج‌ها بین ما همگام می‌شود؛ داده‌های شخصیِ تو هیچ‌جا نمی‌رود.',
+      { p: passphrase, u: appUrl, f: 'capital-shared-v1.json', l: link }
+    ),
+  };
 }
 
 export async function sharedInviteDo() {
@@ -341,18 +357,68 @@ export async function sharedInviteDo() {
 
   busy = true;
   try {
+    // ۱) فایل به اشتراک گذاشته می‌شود ⇒ گوگل خودش برای طرفِ دیگر ایمیل می‌فرستد
     await shareDriveFileWithEmail(s.fileId, email);
     if (err) err.style.display = 'none';
-    if (ok) {
-      ok.style.display = '';
-      ok.textContent = tr('فایل برای {e} در درایو به اشتراک گذاشته شد.', { e: email });
-    }
+
+    // ۲) پیامِ کامل (با رمزِ مشترک) آماده می‌شود تا کاربر بفرستد
+    const pass = (await shared.sharedPassphrase()) || '';
+    const msg = buildInviteMessage(pass, s.fileId);
+    const mailto =
+      'mailto:' +
+      encodeURIComponent(email) +
+      '?subject=' +
+      encodeURIComponent(msg.subject) +
+      '&body=' +
+      encodeURIComponent(msg.body);
+
+    openModal(
+      '<button class="x" onclick="openSharedPanel()" aria-label="' + esc(tr('بستن')) + '">' + icon('x') + '</button>' +
+      '<h2>📤 ' + esc(tr('دعوت آماده است')) + '</h2>' +
+      '<p class="hint">' + esc(tr('فایل در درایوِ او به اشتراک گذاشته شد و گوگل برایش ایمیل فرستاد. این پیام هم رمزِ مشترک را دارد؛ بفرستش تا با رمز وصل شود.')) + '</p>' +
+      '<textarea class="input" id="shInviteMsg" readonly style="min-height:190px;font-size:12px;line-height:1.7" dir="auto"></textarea>' +
+      '<div class="row" style="margin-top:12px;gap:8px">' +
+      '<button type="button" class="btn primary" style="flex:1" onclick="sharedInviteMail()">' + esc(tr('باز کردنِ ایمیل')) + '</button>' +
+      '<button type="button" class="btn" style="flex:1" onclick="sharedInviteCopy()">' + esc(tr('رونوشتِ پیام')) + '</button>' +
+      '</div>' +
+      '<div class="hint" id="shInviteMsgErr" style="display:none;color:#fb7185"></div>' +
+      '<div class="hint" style="margin-top:10px">' + esc(tr('اگر ایمیل باز نشد، پیام را رونوشت کن و خودت بفرست.')) + '</div>'
+    );
+    const ta = document.getElementById('shInviteMsg');
+    if (ta) ta.value = msg.body;
+    window.__sharedInviteMailto = mailto;
     toast(tr('به اشتراک گذاشته شد') + ' ✓');
   } catch (e) {
     fail(tr('اشتراک‌گذاری انجام نشد: {e}', { e: String((e && e.message) || e) }));
   } finally {
     busy = false;
   }
+}
+
+// باز کردنِ ایمیلِ کاربر با متنِ آماده
+export function sharedInviteMail() {
+  const url = window.__sharedInviteMailto;
+  if (!url) return;
+  try {
+    window.location.href = url;
+  } catch (e) {
+    const err = document.getElementById('shInviteMsgErr');
+    if (err) {
+      err.style.display = '';
+      err.textContent = tr('ایمیل باز نشد؛ پیام را رونوشت کن.');
+    }
+  }
+}
+
+// رونوشتِ متنِ دعوت
+export function sharedInviteCopy() {
+  const ta = document.getElementById('shInviteMsg');
+  const text = ta ? ta.value : '';
+  if (!text) return;
+  const done = () => toast(tr('پیام رونوشت شد') + ' ✓');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  } else fallbackCopy(text, done);
 }
 
 // رونوشتِ لینکِ فایلِ مشترک (برای فرستادن به طرفِ دیگر)
@@ -471,6 +537,8 @@ if (typeof window !== 'undefined') {
   window.sharedCopyPass = sharedCopyPass;
   window.openSharedInvite = openSharedInvite;
   window.sharedInviteDo = sharedInviteDo;
+  window.sharedInviteMail = sharedInviteMail;
+  window.sharedInviteCopy = sharedInviteCopy;
   window.sharedCopyLink = sharedCopyLink;
   window.sharedSyncNow = sharedSyncNow;
   window.openSharedDisable = openSharedDisable;

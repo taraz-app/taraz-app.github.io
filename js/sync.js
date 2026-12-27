@@ -899,14 +899,26 @@ export function sharedDriveTransport() {
   };
 }
 
-// اشتراکِ فایلِ مشترک با ایمیلِ طرفِ دوم (نقشِ writer).
+// اشتراکِ فایلِ مشترک با ایمیلِ طرفِ دوم (نقشِ writer) و فرستادنِ نوتیفیکشن.
+//
+// نکتهٔ ۱: با scopeِ `drive.file`، این کار به‌تنهایی کافی نیست؛ طرفِ دوم
+// باید همان فایل را با توکنِ خودش به اپ هم بدهد (Picker یا «باز کردن با»).
+//
+// نکتهٔ ۲: `sendNotificationEmail=true` باعث می‌شود گوگل خودش ایمیلِ
+// «این فایل با تو به اشتراک گذاشته شد» را بفرستد.
+//
+// نکتهٔ ۳ (مهم): پارامترِ `emailMessage` را عمداً نمی‌فرستیم. گزارش‌های
+// واقعی نشان می‌دهند با scopeِ `drive.file` گذاشتنِ `emailMessage` باعث
+// می‌شود ایمیل **اصلاً فرستاده نشود** (پاسخ 200 است ولی ایمیلی نمی‌رسد).
+// پس پیامِ کامل (که باید «رمزِ مشترک» را هم داشته باشد) از راهِ ایمیلِ
+// خودِ کاربر فرستاده می‌شود (mailto).
 // نکتهٔ مهم: با scopeِ `drive.file`، این کار به‌تنهایی کافی نیست؛ طرفِ دوم
 // باید همان فایل را با توکنِ خودش به اپ بدهد (Picker یا «باز کردن با»).
 export function shareDriveFileWithEmail(fileId, email) {
   return driveFetch(
     'https://www.googleapis.com/drive/v3/files/' +
       encodeURIComponent(fileId) +
-      '/permissions?sendNotificationEmail=false&fields=id,emailAddress,role',
+      '/permissions?sendNotificationEmail=true&supportsAllDrives=true&fields=id,emailAddress,role',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

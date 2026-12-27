@@ -419,4 +419,35 @@ const $ = app.$;
     /GOOGLE_PROJECT_NUMBER\s*=\s*'(\d+)'/.test(syncSrc));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۵) نوتیفیکشنِ دعوت
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const fs = await import('node:fs');
+  const panel = await app.mod('js/sharedpanel.js');
+
+  // Drive باید نوتیفیکشن بفرستد ⇒ sendNotificationEmail=true
+  const syncSrc = fs.readFileSync(app.REPO + '/js/sync.js', 'utf8');
+  check('Drive نوتیفیکشن می‌فرستد', /sendNotificationEmail=true/.test(syncSrc));
+  // «emailMessage» نباید در خودِ درخواست باشد (فقط در توضیحِ کد اشکالی نیست)
+  const reqPart = syncSrc.slice(syncSrc.indexOf('export function shareDriveFileWithEmail'));
+  const reqEnd = reqPart.indexOf('\n}\n');
+  const req = reqEnd > 0 ? reqPart.slice(0, reqEnd) : reqPart;
+  check('و emailMessage در درخواست نیست (با drive.file ایمیل را سرکوب می‌کند)',
+    !/emailMessage/.test(req), req.slice(0, 300));
+
+  // پیامِ دعوت باید رمزِ مشترک را داشته باشد
+  const msg = panel.buildInviteMessage('MY-PASSPHRASE', 'FILE_XYZ');
+  check('پیام رمزِ مشترک را دارد', msg.body.includes('MY-PASSPHRASE'), msg.body.slice(0, 120));
+  check('و لینکِ اپ را دارد', msg.body.includes('taraz-app.github.io') || msg.body.includes('http'), msg.body.slice(0, 200));
+  check('و لینکِ فایل را دارد', msg.body.includes('FILE_XYZ'));
+  check('و عنوان دارد', !!msg.subject, msg.subject);
+  check('و مراحلِ وصل شدن را دارد', msg.body.includes('۱)') && msg.body.includes('۵)'), msg.body.slice(0, 200));
+
+  // دکمه‌های پنلِ دعوت
+  panel.openSharedInvite();
+  const html = app.sheetHtml();
+  check('پنلِ دعوت فیلدِ ایمیل دارد', html.includes('id="shInviteEmail"'));
+}
+
 R.done(app.problems);
