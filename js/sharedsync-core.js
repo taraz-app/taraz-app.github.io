@@ -173,7 +173,14 @@ export async function syncBook(opts) {
   //    اگر نتوانستیم دوردست را بخوانیم، هیچ چیزی نمی‌نویسیم (نوشتن روی
   //    نسخه‌ای که ندیده‌ایم می‌تواند دادهٔ طرفِ مقابل را پاک کند).
   let pushOk = false;
-  if (transport && remoteState !== 'error') {
+  // گیرنده نباید فایلِ تازه بسازد: اگر فایلِ مشترک پیدا نشد (یا دسترسی
+  // نبود)، ساختنِ نسخهٔ جدا باعث می‌شود دو دفترِ جدا از هم داشته باشیم و
+  // تغییرها هرگز به هم نرسند. فقط سازنده می‌تواند فایل بسازد.
+  const mayCreate = isOwner !== false;
+  if (transport && remoteState !== 'error' && remoteState === 'none' && !mayCreate) {
+    out.error = 'remote-file-missing';
+  }
+  if (transport && remoteState !== 'error' && !(remoteState === 'none' && !mayCreate)) {
     try {
       const payload = {
         v: book.v,

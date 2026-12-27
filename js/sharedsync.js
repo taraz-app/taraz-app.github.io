@@ -88,6 +88,18 @@ function saveLocal() {
   if (book) store.set(LOCAL_KEY, JSON.stringify(book));
   if (envelope) store.set(VAULT_KEY, JSON.stringify(envelope));
 }
+// شناسهٔ فایلِ مشترک را به خاطر بسپار.
+// چرا مهم است: گیرنده فایل را با Picker انتخاب می‌کند و همین شناسه را
+// می‌داند. اگر هر چرخه دوباره دنبالِ فایل با «اسم» بگردد، ممکن است فایلِ
+// دیگری پیدا شود یا اصلاً پیدا نشود و یک نسخهٔ جدا ساخته شود ⇒ دو دفترِ
+// جدا از هم و تغییرها هرگز به هم نمی‌رسند.
+export function setFileId(id) {
+  const v = String(id || '').trim();
+  if (!v) return;
+  driveFileId = v;
+  store.set(FILE_KEY, v);
+}
+
 export function loadLocalBook() {
   try {
     const raw = store.get(LOCAL_KEY);

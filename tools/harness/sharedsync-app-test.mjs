@@ -616,4 +616,22 @@ const $ = app.$;
   utils.store.set('capital_shared_owner', savedOwner || '');
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۲۰) گیرنده باید همان فایلِ انتخاب‌شده را نگه دارد (نه دنبالِ اسم بگردد)
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const shared = await app.mod('js/sharedsync.js');
+  const panel = await app.mod('js/sharedpanel.js');
+
+  shared.setFileId('FILE_PICKED_XYZ');
+  check('شناسهٔ فایلِ انتخاب‌شده ثبت شد', shared.status().fileId === 'FILE_PICKED_XYZ', shared.status().fileId);
+
+  // راهنمای «چرا چیزی نمی‌آید؟» وقتی رکوردِ مشترکی نیست
+  panel.openSharedPanel();
+  const html = app.sheetHtml();
+  check('و راهنمایِ «چرا چیزی نمی‌آید» هست',
+    html.includes('تگِ') || html.includes('مشترک است'), html.slice(0, 400));
+  check('و شمارِ رکوردِ مشترک نشان داده می‌شود', /رکوردِ مشترک/.test(html), html.slice(0, 400));
+}
+
 R.done(app.problems);

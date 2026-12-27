@@ -43,19 +43,57 @@ function esc(s) {
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// ─── ترجمهٔ خطاهای همگام‌سازی به زبانِ آدم ────────────────────────────────
+// خطای خام (مثل «read:Drive list 403») به کاربر کمکی نمی‌کند؛ اینجا
+// معنی‌اش را می‌گوییم.
+function syncErrorHint(e) {
+  const s = String(e || '');
+  if (!s) return '';
+  if (/403/.test(s)) {
+    return tr('دسترسی به فایلِ مشترک داده نشد (۴۰۳). حسابِ گوگلِ این برنامه باید همان حسابی باشد که فایل به آن به اشتراک گذاشته شده.');
+  }
+  if (/401/.test(s)) return tr('نشستِ گوگل منقضی شده؛ یک‌بار دیگر وارد شو.');
+  if (/remote-file-missing/.test(s)) {
+    return tr('فایلِ مشترک در درایو پیدا نشد. اگر دسترسی‌ات را حذف کرده‌اند، از سازنده بخواه دوباره به اشتراک بگذارد.');
+  }
+  if (/wrong-pass|decrypt/.test(s)) return tr('رمزِ مشترک درست نیست یا فایل عوض شده.');
+  if (/locked/.test(s)) return tr('اول رمزِ مشترک را وارد کن تا همگام‌سازی انجام شود.');
+  if (/network|Failed to fetch|fetch failed/i.test(s)) return tr('ارتباط با درایو برقرار نشد.');
+  return s;
+}
+
 // ─── پیامِ وضعیت ──────────────────────────────────────────────────────────
 function statusLine() {
   const s = shared.status();
   if (!s.enabled) return tr('دفترِ مشترک خاموش است');
   const parts = [];
-  if (s.unlocked) parts.push(tr('باز'));
-  else parts.push(tr('قفل'));
+  parts.push(s.unlocked ? tr('باز') : tr('قفل'));
   parts.push(tr('{n} رکوردِ مشترک', { n: s.records }));
   if (s.conflicts) parts.push(tr('{n} تعارض', { n: s.conflicts }));
   if (s.pendingPush) parts.push(tr('در انتظارِ فرستادن'));
-  else if (s.lastSyncAt) parts.push(tr('همگام شد'));
-  if (s.lastError) parts.push(tr('خطا: {e}', { e: s.lastError }));
+  else if (s.lastSyncAt) {
+    let hh = '';
+    try {
+      hh = new Date(s.lastSyncAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+    } catch (e) {}
+    parts.push(hh ? tr('همگام شد: {t}', { t: hh }) : tr('همگام شد'));
+  }
+  if (s.lastError) parts.push(tr('خطا: {e}', { e: syncErrorHint(s.lastError) }));
   return parts.join(' · ');
+}
+
+// راهنمای «چرا چیزی نمی‌آید؟» — برای وقتی که رکوردِ مشترکی وجود ندارد
+function emptyBookHint(s) {
+  if (!s.enabled || s.records > 0) return '';
+  return (
+    '<div class="hint" style="margin-top:8px">' +
+    esc(
+      tr(
+        'هنوز هیچ رکوردِ مشترکی نیست. یادت باشد: برای اینکه یک خرج در دفترِ مشترکِ بین‌دستگاهی بیاید، باید تگِ «این خرج مشترک است» رویش باشد — و برای زدنِ این تگ، اعضای خانواده باید اضافه شده باشند.'
+      )
+    ) +
+    '</div>'
+  );
 }
 
 // ─── جعبهٔ تعارض‌ها ───────────────────────────────────────────────────────
@@ -162,6 +200,7 @@ export function openSharedPanel() {
       <button class="btn block" style="margin-top:8px" onclick="sharedCopyLink()">${tr('رونوشتِ لینکِ فایل')}</button>` : ''}
       ${policyBox(s)}
       ${conflictBox(s)}
+      ${emptyBookHint(s)}
       <button class="btn danger block" style="margin-top:8px" onclick="openSharedDisable()">${tr('خروج از دفترِ مشترکِ این دستگاه')}</button>
     `
     : `
@@ -327,6 +366,9 @@ export async function sharedAdoptDo() {
     }
     const res = await shared.adoptShared(env, pass);
     if (!res.ok) return fail(tr('رمزِ مشترک درست نبود'));
+    // شناسهٔ همین فایل را نگه می‌داریم تا چرخه‌های بعدی دنبالِ فایلِ
+    // دیگری نگردند (و دفتر دو نسخه نشود).
+    shared.setFileId(fileId);
     await shared.syncOnce(transport);
     toast(tr('دفترِ مشترک پذیرفته شد') + ' ✓');
     openSharedPanel();

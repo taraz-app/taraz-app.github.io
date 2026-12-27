@@ -468,7 +468,11 @@ function txFamilyBlockHtml() {
 
 export function txSharedToggle() {
   if (!hasFamily()) {
-    toast(tr('اول اعضای خانواده را اضافه کن'));
+    toast(
+      tr(
+        'برای «مشترک» کردنِ خرج باید اعضای خانواده را اضافه کرده باشی. بدونِ آن، این خرج واردِ دفترِ مشترکِ بین‌دستگاهی نمی‌شود.'
+      )
+    );
     import('./family.js').then((m) => m.openMembersSheet());
     return;
   }

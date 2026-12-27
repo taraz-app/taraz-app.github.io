@@ -501,4 +501,36 @@ function makeDevice(id) {
     remote.policy && remote.policy.reshare === false, JSON.stringify(remote.policy));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۴) گیرنده هرگز فایلِ تازه نمی‌سازد (وگرنه دو دفترِ جدا می‌شوند)
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const A = makeDevice('A');
+  A.isOwner = true;
+  const B = makeDevice('B');
+  B.isOwner = false;
+  const drive = { fileId: null, env: null, writes: 0 };
+  const transport = {
+    find: async () => drive.fileId,
+    read: async () => drive.env,
+    write: async (id, env) => {
+      drive.writes++;
+      drive.env = env;
+      drive.fileId = 'F1';
+      return { fileId: 'F1' };
+    },
+  };
+
+  // گیرنده فایلی پیدا نمی‌کند ⇒ نباید نسخهٔ خودش را بسازد
+  const out = await B.sync(transport);
+  check('گیرنده فایلِ تازه نمی‌سازد', drive.writes === 0, String(drive.writes));
+  check('و خطای روشن می‌دهد', out.error === 'remote-file-missing', out.error || '');
+
+  // سازنده می‌تواند فایل بسازد
+  await A.create('p');
+  const out2 = await A.sync(transport);
+  check('سازنده فایل را می‌سازد', drive.writes === 1, String(drive.writes));
+  check('و خطایی ندارد', !out2.error, out2.error || '');
+}
+
 R.done();

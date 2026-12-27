@@ -1410,4 +1410,13 @@ export default {
   "ممنوع شد": "Disallowed",
   "سیاست عوض شد ولی فرستادن نشد: {e}": "The policy changed but could not be sent: {e}",
   "سیاست عوض شد ولی هنوز به طرفِ مقابل نرسید: {e}": "The policy changed but has not reached the other person yet: {e}",
+  "همگام شد: {t}": "Synced: {t}",
+  "هنوز هیچ رکوردِ مشترکی نیست. یادت باشد: برای اینکه یک خرج در دفترِ مشترکِ بین‌دستگاهی بیاید، باید تگِ «این خرج مشترک است» رویش باشد — و برای زدنِ این تگ، اعضای خانواده باید اضافه شده باشند.": "There are no shared records yet. Remember: for an expense to reach the shared book across devices, it must be tagged “this expense is shared” — and tagging it requires family members to be added first.",
+  "برای «مشترک» کردنِ خرج باید اعضای خانواده را اضافه کرده باشی. بدونِ آن، این خرج واردِ دفترِ مشترکِ بین‌دستگاهی نمی‌شود.": "To tag an expense as shared you need family members. Without them the expense will not reach the shared book across devices.",
+  "دسترسی به فایلِ مشترک داده نشد (۴۰۳). حسابِ گوگلِ این برنامه باید همان حسابی باشد که فایل به آن به اشتراک گذاشته شده.": "Access to the shared file was denied (403). This app’s Google account must be the same one the file was shared with.",
+  "نشستِ گوگل منقضی شده؛ یک‌بار دیگر وارد شو.": "Your Google session expired; sign in again.",
+  "فایلِ مشترک در درایو پیدا نشد. اگر دسترسی‌ات را حذف کرده‌اند، از سازنده بخواه دوباره به اشتراک بگذارد.": "The shared file was not found in Drive. If your access was removed, ask the creator to share it again.",
+  "رمزِ مشترک درست نیست یا فایل عوض شده.": "Wrong shared passphrase, or the file has changed.",
+  "اول رمزِ مشترک را وارد کن تا همگام‌سازی انجام شود.": "Enter the shared passphrase first so syncing can run.",
+  "ارتباط با درایو برقرار نشد.": "Could not reach Drive.",
 };
