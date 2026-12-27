@@ -29,6 +29,8 @@ import {
   GOOGLE_PICKER_API_KEY,
   GOOGLE_PROJECT_NUMBER,
   shareDriveFileWithEmail,
+  listSharedGrantees,
+  revokeSharedGrantee,
 } from './sync.js';
 import { pickSharedFile } from './sharedpicker.js';
 
@@ -115,9 +117,10 @@ export function openSharedPanel() {
       <button class="btn primary block" onclick="sharedSyncNow()">${tr('همگام‌سازیِ همین حالا')}</button>
       <button class="btn block" style="margin-top:8px" onclick="openSharedPass()">${tr('نمایشِ رمزِ مشترک')}</button>
       <button class="btn block" style="margin-top:8px" onclick="openSharedInvite()">${tr('اشتراک‌گذاری با دیگری')}</button>
+      <button class="btn block" style="margin-top:8px" onclick="openSharedAccess()">${tr('مدیریتِ دسترسی‌ها')}</button>
       <button class="btn block" style="margin-top:8px" onclick="sharedCopyLink()">${tr('رونوشتِ لینکِ فایل')}</button>` : ''}
       ${conflictBox(s)}
-      <button class="btn danger block" style="margin-top:8px" onclick="sharedDisableDo()">${tr('خاموش کردنِ دفترِ مشترک')}</button>
+      <button class="btn danger block" style="margin-top:8px" onclick="openSharedDisable()">${tr('خروج از دفترِ مشترکِ این دستگاه')}</button>
     `
     : `
       <p class="hint">${tr('دفترِ مشترک یعنی بخشی از حساب و تراکنش‌ها روی چند دستگاه مشترک باشد. هیچ سروری در کار نیست؛ همه‌چیز در درایوِ خودت می‌ماند.')}</p>
@@ -556,12 +559,113 @@ export async function sharedSyncNow() {
   }
 }
 
+// ─── مدیریتِ دسترسی‌ها (سمتِ صاحبِ فایل) ──────────────────────────────────
+//
+// چه کسی می‌تواند دسترسیِ کسِ دیگر را بگیرد؟ فقط صاحبِ فایل. گیرنده هیچ
+// راهی در APIِ درایو ندارد که permissionِ خودش را حذف کند.
+export function openSharedAccess() {
+  const s = shared.status();
+  if (!s.fileId) {
+    toast(tr('فایلِ مشترک هنوز ساخته نشده'));
+    return;
+  }
+  openModal(
+    '<button class="x" onclick="openSharedPanel()" aria-label="' + esc(tr('بستن')) + '">' + icon('x') + '</button>' +
+    '<h2>🔑 ' + esc(tr('مدیریتِ دسترسی‌ها')) + '</h2>' +
+    '<div class="hint" id="shAccessHint">' + esc(tr('در حال خواندن…')) + '</div>' +
+    '<div id="shAccessList"></div>' +
+    '<button class="btn block" style="margin-top:12px" onclick="openSharedPanel()">' + esc(tr('بستن')) + '</button>'
+  );
+  refreshSharedAccess();
+}
+
+async function refreshSharedAccess() {
+  const hint = document.getElementById('shAccessHint');
+  const list = document.getElementById('shAccessList');
+  if (hint) hint.textContent = tr('در حال خواندن…');
+  if (list) list.innerHTML = '';
+  const s = shared.status();
+  const res = await listSharedGrantees(s.fileId);
+  if (!hint || !list) return;
+  if (!res.ok) {
+    if (res.reason === 'not-owner') {
+      hint.innerHTML =
+        esc(tr('تو صاحبِ این فایل نیستی ⇒ گوگل اجازهٔ دیدنِ فهرستِ دسترسی‌ها را نداد. حذفِ دسترسی فقط از دستِ صاحبِ فایل برمی‌آید.')) +
+        '<br>' +
+        esc(tr('اگر طرفِ دیگر دفتر را پذیرفته و می‌خواهی قطع کنی، از او بخواه «خروج از دفترِ مشترک» را بزند.'));
+    } else {
+      hint.textContent = tr('خواندنِ دسترسی‌ها ممکن نشد: {e}', { e: res.reason || '?' });
+    }
+    return;
+  }
+  const mine = currentAccountEmail();
+  const rows = res.grantees
+    .map(function (g) {
+      const isMe = mine && String(g.email).toLowerCase() === String(mine).toLowerCase();
+      const role = g.role === 'writer' ? tr('ویرایش‌کننده') : g.role === 'reader' ? tr('فقط‌خوان') : esc(g.role);
+      const label = (g.name ? esc(g.name) + ' — ' : '') + esc(g.email);
+      const badge = isMe
+        ? ' <span class="muted small">(' + esc(tr('خودت')) + ')</span>'
+        : '';
+      const btn = isMe
+        ? ''
+        : '<button class="btn danger" style="margin-top:6px" onclick="sharedRevokeDo(\'' +
+          String(g.email).replace(/'/g, "\'") +
+          '\')">' + esc(tr('حذفِ دسترسی')) + '</button>';
+      return (
+        '<div class="field"><div><b>' + label + '</b>' + badge +
+        '<div class="muted small">' + role + '</div>' + btn + '</div></div>'
+      );
+    })
+    .join('');
+  if (!rows) {
+    hint.textContent = tr('این فایل هنوز با هیچ‌کس به اشتراک گذاشته نشده.');
+    return;
+  }
+  hint.innerHTML = esc(tr('این کسانی هستند که به فایلِ مشترک دسترسی دارند:')) + '</div>';
+  list.innerHTML = rows;
+}
+
+// حذفِ دسترسیِ یک نفر (سمتِ صاحبِ فایل)
+export async function sharedRevokeDo(email) {
+  if (busy) return;
+  const s = shared.status();
+  if (!s.fileId) {
+    toast(tr('فایلِ مشترک هنوز ساخته نشده'));
+    return;
+  }
+  let ok = true;
+  try {
+    ok = window.confirm(tr('دسترسیِ {e} به فایلِ مشترک حذف شود؟ آن دیگر نمی‌تواند دفتر را ببیند یا تغییر بدهد.', { e: email }));
+  } catch (e) {}
+  if (!ok) return;
+  busy = true;
+  try {
+    const res = await revokeSharedGrantee(s.fileId, email);
+    if (res.ok) {
+      toast(tr('دسترسی حذف شد') + ' ✓');
+      refreshSharedAccess();
+    } else if (res.reason === 'not-owner') {
+      toast(tr('حذفِ دسترسی فقط از دستِ صاحبِ فایل برمی‌آید'));
+    } else if (res.reason === 'not-found') {
+      toast(tr('این دسترسی دیگر وجود ندارد'));
+    } else {
+      toast(tr('حذفِ دسترسی انجام نشد: {e}', { e: res.reason || '?' }));
+    }
+  } catch (e) {
+    toast(tr('حذفِ دسترسی انجام نشد: {e}', { e: String((e && e.message) || e) }));
+  } finally {
+    busy = false;
+  }
+}
+
 // ─── خاموش کردنِ دفترِ مشترک ─────────────────────────────────────────────
 export function openSharedDisable() {
   openModal(
     '<button class="x" onclick="openSharedPanel()" aria-label="' + esc(tr('بستن')) + '">' + icon('x') + '</button>' +
-    '<h2>⚠️ ' + esc(tr('خاموش کردنِ دفترِ مشترک')) + '</h2>' +
+    '<h2>⚠️ ' + esc(tr('خروج از دفترِ مشترکِ این دستگاه')) + '</h2>' +
     '<p class="hint">' + esc(tr('دفترِ مشترک روی این دستگاه خاموش می‌شود. داده‌هایی که تا الان در این دستگاه بوده می‌مانند و از این به بعد دیگر با طرفِ دیگر همگام نمی‌شوند.')) + '</p>' +
+    '<div class="hint">' + esc(tr('نکته: با این کار، دسترسیِ گوگلِ طرفِ مقابل روی فایل باقی می‌ماند (گوگل اجازه نمی‌دهد غیرِ صاحب، permission را حذف کند). برای حذفِ کامل، یا از «مدیریتِ دسترسی‌ها» استفاده کن (اگر صاحبِ فایل هستی) یا از درایو «حذفِ دسترسی» را بزن.')) + '</div>' +
     '<button class="btn danger block" onclick="sharedDisableDo()">' + esc(tr('خاموش کن')) + '</button>' +
     '<button class="btn block" style="margin-top:8px" onclick="openSharedPanel()">' + esc(tr('انصراف')) + '</button>'
   );
@@ -569,7 +673,7 @@ export function openSharedDisable() {
 
 export function sharedDisableDo() {
   shared.disableShared();
-  toast(tr('دفترِ مشترک خاموش شد'));
+  toast(tr('از دفترِ مشترک خارج شدی') + ' ✓');
   closeModal();
   render();
 }
@@ -607,4 +711,6 @@ if (typeof window !== 'undefined') {
   window.sharedSyncNow = sharedSyncNow;
   window.openSharedDisable = openSharedDisable;
   window.sharedDisableDo = sharedDisableDo;
+  window.openSharedAccess = openSharedAccess;
+  window.sharedRevokeDo = sharedRevokeDo;
 }

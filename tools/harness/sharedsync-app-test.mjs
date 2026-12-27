@@ -462,4 +462,94 @@ const $ = app.$;
   check('و پیامِ ۴۰۳ ایمیلِ حساب را می‌گوید', /403/.test(panelSrc) && /currentAccountEmail\(\)/.test(panelSrc));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۸) لغوِ دسترسی (سمتِ صاحبِ فایل) و خروجِ گیرنده
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+
+  const utils = await app.mod('js/utils.js');
+  // توکنِ ساختگی تا درخواست‌ها به درایوِ واقعی نروند
+  utils.store.set('capital_app_g_token', JSON.stringify({ token: 'TEST_TOKEN', exp: Date.now() + 3600000 }));
+  // نمونهٔ تازهٔ ماژول تا توکن را از store بخواند
+  const sync = await import(pathToFileURL(path.join(app.REPO, 'js/sync.js')).href + '?t=' + Date.now());
+
+  const calls = [];
+  app.window.__fetchStub = async (url, init) => {
+    const u = String(url);
+    calls.push({ url: u, method: (init && init.method) || 'GET' });
+    if (u.indexOf('/permissions?') >= 0) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          permissions: [
+            { id: 'p1', type: 'user', role: 'writer', emailAddress: 'friend@example.com', displayName: 'Friend' },
+            { id: 'p2', type: 'user', role: 'owner', emailAddress: 'me@example.com' },
+            { id: 'p3', type: 'anyone', role: 'reader' },
+          ],
+        }),
+        text: async () => '', headers: { get: () => null },
+      };
+    }
+    if (u.indexOf('/permissions/') >= 0) {
+      return { ok: true, status: 204, json: async () => ({}), text: async () => '', headers: { get: () => null } };
+    }
+    return null;
+  };
+
+  // ── فهرستِ دسترسی‌ها ──
+  const res = await sync.listSharedGrantees('FILE_X');
+  check('فهرستِ دسترسی‌ها خوانده شد', res.ok === true, JSON.stringify(res));
+  check('و فقط کاربران آمده‌اند (نه anyone و نه خودِ صاحب)',
+    res.grantees.length === 1, JSON.stringify(res.grantees));
+  check('و ایمیل درست است', res.grantees[0] && res.grantees[0].email === 'friend@example.com');
+  check('و نقش هم هست', res.grantees[0] && res.grantees[0].role === 'writer');
+
+  // ── حذفِ دسترسی ──
+  const rev = await sync.revokeSharedGrantee('FILE_X', 'friend@example.com');
+  check('حذفِ دسترسی موفق بود', rev.ok === true, JSON.stringify(rev));
+  const del = calls.find((c) => c.method === 'DELETE');
+  check('و درخواستِ DELETE با شناسهٔ permission رفت',
+    !!del && del.url.indexOf('/permissions/p1') >= 0, del ? del.url : 'no delete');
+  check('و supportsAllDrives هم هست',
+    !!del && del.url.indexOf('supportsAllDrives=true') >= 0, del ? del.url : '');
+
+  // ایمیلی که وجود ندارد ⇒ not-found (نه حذفِ اشتباه)
+  const rev2 = await sync.revokeSharedGrantee('FILE_X', 'nobody@example.com');
+  check('ایمیلِ ناموجود ⇒ not-found', rev2.ok === false && rev2.reason === 'not-found', JSON.stringify(rev2));
+  const delCount = calls.filter((c) => c.method === 'DELETE').length;
+  check('و درخواستِ DELETE اضافه نرفت', delCount === 1, String(delCount));
+
+  // ── غیرِ صاحب ⇒ ۴۰۳ ⇒ پیامِ روشن ──
+  app.window.__fetchStub = async () => ({
+    ok: false, status: 403, json: async () => ({}), text: async () => '', headers: { get: () => null },
+  });
+  const res403 = await sync.listSharedGrantees('FILE_X');
+  check('برای غیرِ صاحب، not-owner برمی‌گردد',
+    res403.ok === false && res403.reason === 'not-owner', JSON.stringify(res403));
+
+  app.window.__fetchStub = null;
+
+  // ── UI ──
+  const panel = await app.mod('js/sharedpanel.js');
+  panel.openSharedAccess();
+  const html = app.sheetHtml();
+  check('پنلِ «مدیریتِ دسترسی‌ها» باز شد', html.includes('مدیریتِ دسترسی‌ها'), html.slice(0, 200));
+  check('و جایِ فهرست دارد', html.includes('id="shAccessList"'));
+
+  // دکمهٔ «مدیریتِ دسترسی‌ها» باید در پنلِ اصلی باشد
+  panel.openSharedPanel();
+  const main = app.sheetHtml();
+  check('و دکمه‌اش در پنلِ اصلی هست', main.includes('openSharedAccess()'));
+  check('و «خروج از دفترِ مشترکِ این دستگاه» هم هست',
+    main.includes('openSharedDisable()') && main.includes('این دستگاه'));
+
+  // دکمه‌های درون‌خطی باید تابعِ واقعی داشته باشند
+  const fs2 = await import('node:fs');
+  const src = fs2.readFileSync(app.REPO + '/js/sharedpanel.js', 'utf8');
+  check('و تابعِ حذفِ دسترسی ثبت شده', /window\.sharedRevokeDo\s*=/.test(src));
+  check('و تابعِ بازکردنِ پنل هم', /window\.openSharedAccess\s*=/.test(src));
+}
+
 R.done(app.problems);

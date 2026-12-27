@@ -963,6 +963,90 @@ export function sharedDriveTransport() {
   };
 }
 
+// ─── مدیریتِ دسترسی‌ها روی فایلِ مشترک ────────────────────────────────────
+//
+// چه کسی می‌تواند permission را حذف کند؟
+//   • فقط صاحبِ فایل. با `drive.file`، اپ روی فایلی که خودش ساخته
+//     دسترسیِ کامل دارد ⇒ `permissions.list` و `permissions.delete` کار
+//     می‌کنند.
+//   • گیرنده (که دفتر را پذیرفته) هیچ راهی در API ندارد: `permissions.list`
+//     برای غیرِ صاحب ۴۰۳ می‌دهد و حذفِ permissionِ خودش ممکن نیست.
+//     یعنی «خروجِ گیرنده» فقط به‌معنای برداشتنِ دفتر از دستگاهِ خودش است.
+export function listSharedGrantees(fileId) {
+  if (!fileId) return Promise.resolve({ ok: false, reason: 'no-file' });
+  return driveFetch(
+    'https://www.googleapis.com/drive/v3/files/' +
+      encodeURIComponent(fileId) +
+      '/permissions?supportsAllDrives=true&fields=permissions(id,type,role,emailAddress,displayName)'
+  )
+    .then(function (r) {
+      if (r.status === 403) return { ok: false, reason: 'not-owner' };
+      if (!r.ok) return { ok: false, reason: 'http_' + r.status };
+      return r.json().then(function (j) {
+        const list = (j && j.permissions) || [];
+        return {
+          ok: true,
+          grantees: list
+            .filter(function (p) {
+              // permissionِ خودِ صاحب (role=owner) هرگز در فهرست نمی‌آید
+              // تا اشتباهی حذف نشود.
+              return (
+                p &&
+                (p.type === 'user' || p.type === 'group') &&
+                p.emailAddress &&
+                p.role !== 'owner'
+              );
+            })
+            .map(function (p) {
+              return {
+                id: p.id || '',
+                email: p.emailAddress,
+                role: p.role || 'reader',
+                name: p.displayName || '',
+              };
+            }),
+        };
+      });
+    })
+    .catch(function (e) {
+      return { ok: false, reason: String((e && e.message) || e) };
+    });
+}
+
+// حذفِ دسترسیِ یک ایمیل از فایلِ مشترک.
+// نکتهٔ API: `permissions.delete` شناسهٔ permission را می‌خواهد، نه ایمیل را
+// ⇒ اول فهرست را می‌گیریم و شناسهٔ همان ایمیل را پیدا می‌کنیم.
+export function revokeSharedGrantee(fileId, email) {
+  const target = String(email || '').trim().toLowerCase();
+  if (!fileId) return Promise.resolve({ ok: false, reason: 'no-file' });
+  if (!target) return Promise.resolve({ ok: false, reason: 'no-email' });
+  return listSharedGrantees(fileId).then(function (res) {
+    if (!res.ok) return res;
+    const hit = res.grantees.find(function (g) {
+      return String(g.email || '').toLowerCase() === target;
+    });
+    if (!hit) return { ok: false, reason: 'not-found' };
+    const pid = hit.id || hit.email; // برای permissionِ نوع user معمولاً خودِ ایمیل است
+    return driveFetch(
+      'https://www.googleapis.com/drive/v3/files/' +
+        encodeURIComponent(fileId) +
+        '/permissions/' +
+        encodeURIComponent(pid) +
+        '?supportsAllDrives=true',
+      { method: 'DELETE' }
+    )
+      .then(function (r) {
+        if (r.ok) return { ok: true, email: hit.email };
+        if (r.status === 403) return { ok: false, reason: 'not-owner' };
+        if (r.status === 404) return { ok: false, reason: 'not-found' };
+        return { ok: false, reason: 'http_' + r.status };
+      })
+      .catch(function (e) {
+        return { ok: false, reason: String((e && e.message) || e) };
+      });
+  });
+}
+
 // اشتراکِ فایلِ مشترک با ایمیلِ طرفِ دوم (نقشِ writer) و فرستادنِ نوتیفیکشن.
 //
 // نکتهٔ ۱: با scopeِ `drive.file`، این کار به‌تنهایی کافی نیست؛ طرفِ دوم

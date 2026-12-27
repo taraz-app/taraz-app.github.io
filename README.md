@@ -60,6 +60,7 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - **Serverless**: the shared file (`capital-shared-v1.json`) stays in the Drive of whoever created it; every polling cycle reads and writes it. Encryption: a random data key wrapped with PBKDF2 from the "shared passphrase"; the passphrase itself is encrypted inside the envelope under that key so it can be shown to the other side again after unlocking.
 - **Flow**: the first side creates the shared book and picks a shared passphrase ⇒ the file is shared with the other person's email ⇒ the passphrase is sent to them ⇒ they grant the file to the app once (Google Picker) and enter the passphrase.
 - **`drive.file` caveat**: email permission alone is not enough — the recipient must grant the file to the app **once** with their own token (Google Picker). Enabling the Picker needs one Browser API key.
+- **Managing access**: the creator can open **Manage access** in the shared panel to see everyone the file is shared with and remove a person's access (`permissions.list` → `permissions.delete`). Only the file's owner can do this — the Drive API gives a non-owner no way to revoke their own access (`permissions.list` returns 403 for them). A participant who wants out therefore uses **Leave the shared book on this device**, which removes the local copy and stops syncing; for a complete removal the owner deletes the permission, or the recipient removes the file in Drive.
 - **Account mismatch ⇒ 403**: the Picker and the Drive API both run with the app's OAuth token, but the Picker page itself runs under the *browser's* Google session. If Chrome is signed in as account A while the app is signed in as account B, picking the shared file fails with `403 — That's an error…`. The adopt panel now shows the app's Google account and offers a **Switch account** button (which sends `pick=1`, so Google shows the account chooser). Fix = sign Chrome in as the same account, or switch the app's account to the one the file was shared with.
 
 #### Picker setup (one-time, by the project owner)
@@ -157,7 +158,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.64.0` (root) / `2.64.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.65.0` (root) / `2.65.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 
