@@ -1370,4 +1370,6 @@ export default {
   "ایمیل باز نشد؛ پیام را رونوشت کن.": "The email did not open; copy the message instead.",
   "اگر ایمیل باز نشد، پیام را رونوشت کن و خودت بفرست.": "If no email app opens, copy the message and send it yourself.",
   "ایمیلِ طرفِ دیگر را بنویس. فایلِ مشترک در درایوِ او به اشتراک گذاشته می‌شود و گوگل برایش ایمیل می‌فرستد. بعدش یک پیامِ آماده هم می‌سازیم که «رمزِ مشترک» داخلش هست — همان را بفرست.": "Enter the other person's email. The shared file is shared in their Drive and Google emails them. Then we build a ready message that carries the shared passphrase — send that.",
+  "دسترسی به فایل داده نشد (۴۰۳). مطمئن شو با همان حسابی وارد شده‌ای که فایل به آن به اشتراک گذاشته شده و فایل در «اشتراک‌شده با من» در درایوی تو هست.": "Access to the file was denied (403). Make sure you are signed in with the same account the file was shared with, and that the file is under “Shared with me” in your Drive.",
+  "نشستِ گوگل منقضی شده. یک‌بار دیگر وارد شو.": "Your Google session expired. Sign in again.",
 };

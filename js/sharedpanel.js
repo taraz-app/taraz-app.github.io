@@ -23,6 +23,7 @@ import * as shared from './sharedsync.js';
 import {
   sharedDriveTransport,
   currentAccessToken,
+  freshAccessToken,
   GOOGLE_PICKER_API_KEY,
   GOOGLE_PROJECT_NUMBER,
   shareDriveFileWithEmail,
@@ -215,7 +216,24 @@ export async function sharedAdoptDo() {
     window.__sharedPickedFileId = '';
     if (!fileId) fileId = await transport.find();
     if (!fileId) return fail(tr('فایلِ مشترک در درایو پیدا نشد'));
-    const env = await transport.read(fileId);
+    // دسترسیِ تازه لازم است: همین حالا که فایل انتخاب شد، گوگل اجازهٔ
+    // دسترسی را ساخت و توکنِ قبلی آن را نمی‌بیند.
+    await freshAccessToken();
+    let env;
+    try {
+      env = await transport.read(fileId);
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      if (/403/.test(msg)) {
+        return fail(
+          tr('دسترسی به فایل داده نشد (۴۰۳). مطمئن شو با همان حسابی وارد شده‌ای که فایل به آن به اشتراک گذاشته شده و فایل در «اشتراک‌شده با من» در درایوی تو هست.')
+        );
+      }
+      if (/401/.test(msg)) {
+        return fail(tr('نشستِ گوگل منقضی شده. یک‌بار دیگر وارد شو.'));
+      }
+      throw e;
+    }
     const res = await shared.adoptShared(env, pass);
     if (!res.ok) return fail(tr('رمزِ مشترک درست نبود'));
     await shared.syncOnce(transport);
@@ -241,7 +259,9 @@ export async function sharedAdoptPick() {
       err.textContent = msg;
     }
   };
-  const token = currentAccessToken();
+  // توکنِ تازه: Picker با توکنِ کهنه می‌خواهد داخلِ iframe خودش OAuth
+  // باز کند و گوگل با صفحهٔ ۴۰۳ ردش می‌کند.
+  const token = await freshAccessToken();
   if (!token) return fail(tr('اول با حسابِ گوگل وارد شو'));
   if (!GOOGLE_PICKER_API_KEY) {
     // این تنها چیزی است که «انتخاب از درایو» را نیاز دارد: یک «کلید API»

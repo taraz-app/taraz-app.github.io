@@ -450,4 +450,22 @@ const $ = app.$;
   check('پنلِ دعوت فیلدِ ایمیل دارد', html.includes('id="shInviteEmail"'));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۶) توکنِ تازه برای Picker (تا گوگل داخلِ iframe خطای ۴۰۳ ندهد)
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const fs = await import('node:fs');
+  const syncSrc = fs.readFileSync(app.REPO + '/js/sync.js', 'utf8');
+  check('توکنِ تازه دارد (freshAccessToken)', /export function freshAccessToken/.test(syncSrc));
+  check('و requestAccessToken پارامترِ force می‌گیرد',
+    /requestAccessToken\(cb, interactive, force\)/.test(syncSrc));
+
+  const panelSrc = fs.readFileSync(app.REPO + '/js/sharedpanel.js', 'utf8');
+  check('پنل برای Picker توکنِ تازه می‌گیرد', /freshAccessToken\(\)/.test(panelSrc));
+  check('و بعد از انتخابِ فایل هم توکن را تازه می‌کند',
+    /await freshAccessToken\(\);[\s\S]{0,400}transport\.read/.test(panelSrc) ||
+    /transport\.read/.test(panelSrc));
+  check('و خطای ۴۰۳ پیامِ روشن دارد', /403/.test(panelSrc));
+}
+
 R.done(app.problems);

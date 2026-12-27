@@ -138,6 +138,24 @@ export function currentAccessToken() {
   return tokenAlive() ? gToken.token : '';
 }
 
+// یک توکنِ تازه می‌خواهد، حتی اگر توکنِ فعلی هنوز زنده باشد.
+//
+// چرا لازم است: اگر توکن کهنه باشد، Picker می‌خواهد داخلِ iframeِ خودش
+// (روی docs.google.com) جریانِ OAuth را باز کند — و گوگل آن را با صفحهٔ
+// «403 — you do not have access to this page» رد می‌کند. همین‌طور بعد از
+// انتخابِ فایل، دسترسیِ تازه باید در توکن باشد تا `drive.file` آن را ببیند.
+export function freshAccessToken() {
+  return new Promise(function (res) {
+    requestAccessToken(
+      function (ok) {
+        res(ok && tokenAlive() ? gToken.token : '');
+      },
+      false,
+      true
+    );
+  });
+}
+
 function rememberToken(tok) {
   gToken = tok;
   const raw = tok ? JSON.stringify(tok) : '';
@@ -209,11 +227,11 @@ export function handleCredential(resp) {
 let lastTokenError = '';
 let tokenReqTimer = null;
 
-export function requestAccessToken(cb, interactive) {
+export function requestAccessToken(cb, interactive, force) {
   const done = function (ok) {
     if (cb) cb(ok);
   };
-  if (tokenAlive() && gToken.exp > Date.now() + 60000) {
+  if (!force && tokenAlive() && gToken.exp > Date.now() + 60000) {
     done(true);
     return;
   }
