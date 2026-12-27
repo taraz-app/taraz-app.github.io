@@ -21,6 +21,10 @@ export const GOOGLE_PROJECT_NUMBER = '802769209005';
 // و https://docs.google.com/* ؛ API = Picker + Drive.
 export const GOOGLE_PICKER_API_KEY = 'AIzaSyB2vcvobT3JWeDSx9RxFxhC1NMB6DxBpf8';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+// scopeِ «باز کردن با»: بدونِ این، اپ در منوی «باز کردن با»ِ درایو ظاهر
+// نمی‌شود. عمداً جدا از مسیرِ ورودِ اصلی است تا اگر در صفحهٔ رضایت نبود،
+// فقط همین قابلیت از کار بیفتد و بقیهٔ برنامه سالم بماند.
+const DRIVE_INSTALL_SCOPE = 'https://www.googleapis.com/auth/drive.install';
 const DRIVE_FILENAME = 'capital-app-data.json';
 const DRIVE_FILE_KEY = 'capital_app_drive_file_id';
 const TOKEN_KEY = 'capital_app_g_token';
@@ -136,6 +140,40 @@ function tokenAlive() {
 // توکنِ دسترسیِ فعلی (برای Picker و transportِ دفترِ مشترک)
 export function currentAccessToken() {
   return tokenAlive() ? gToken.token : '';
+}
+
+// درخواستِ scopeِ «drive.install» جداگانه ⇒ اپ در «باز کردن با»ِ درایو
+// ظاهر می‌شود. این مسیر عمداً از مسیرِ ورودِ اصلی جداست: اگر scope در
+// صفحهٔ رضایت تعریف نشده باشد، فقط همین دکمه خطا می‌دهد.
+export function requestDriveInstall() {
+  return new Promise(function (res) {
+    if (typeof window === 'undefined' || !window.google || !window.google.accounts) {
+      return res({ ok: false, reason: 'no-gis' });
+    }
+    try {
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: DRIVE_SCOPE + ' ' + DRIVE_INSTALL_SCOPE,
+        callback: function (resp) {
+          if (resp && resp.access_token) {
+            rememberToken({
+              token: resp.access_token,
+              exp: Date.now() + (resp.expires_in || 3600) * 1000,
+            });
+            res({ ok: true });
+          } else {
+            res({ ok: false, reason: (resp && resp.error) || 'denied' });
+          }
+        },
+        error_callback: function (err) {
+          res({ ok: false, reason: (err && err.type) || 'popup' });
+        },
+      });
+      client.requestAccessToken({ prompt: 'consent' });
+    } catch (e) {
+      res({ ok: false, reason: 'exception' });
+    }
+  });
 }
 
 // یک توکنِ تازه می‌خواهد، حتی اگر توکنِ فعلی هنوز زنده باشد.

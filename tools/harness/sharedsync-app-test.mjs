@@ -468,4 +468,24 @@ const $ = app.$;
   check('و خطای ۴۰۳ پیامِ روشن دارد', /403/.test(panelSrc));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۷) مسیرِ دوم: «باز کردن با» (بدونِ Picker)
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const fs = await import('node:fs');
+  const syncSrc = fs.readFileSync(app.REPO + '/js/sync.js', 'utf8');
+  check('scopeِ drive.install تعریف شده', /drive\.install/.test(syncSrc));
+  check('و درخواستش جداست (requestDriveInstall)', /export function requestDriveInstall/.test(syncSrc));
+  check('و scopeِ اصلیِ ورود دست‌نخورده است',
+    /const DRIVE_SCOPE = 'https:\/\/www\.googleapis\.com\/auth\/drive\.file'/.test(syncSrc));
+
+  const panelSrc = fs.readFileSync(app.REPO + '/js/sharedpanel.js', 'utf8');
+  check('پنل دکمهٔ «فعال‌کردنِ باز کردن با» دارد', /sharedAdoptOpenWith/.test(panelSrc));
+
+  // وقتی برنامه با «باز کردن با» باز می‌شود، پنجرهٔ پذیرفتن خودکار باز شود
+  const appSrc = fs.readFileSync(app.REPO + '/js/app.js', 'utf8');
+  check('با «باز کردن با»، پنجرهٔ پذیرفتن خودکار باز می‌شود',
+    /consumeFileIdFromUrl\(\)/.test(appSrc) && /openSharedAdopt\(\)/.test(appSrc));
+}
+
 R.done(app.problems);

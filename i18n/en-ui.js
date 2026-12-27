@@ -1372,4 +1372,9 @@ export default {
   "ایمیلِ طرفِ دیگر را بنویس. فایلِ مشترک در درایوِ او به اشتراک گذاشته می‌شود و گوگل برایش ایمیل می‌فرستد. بعدش یک پیامِ آماده هم می‌سازیم که «رمزِ مشترک» داخلش هست — همان را بفرست.": "Enter the other person's email. The shared file is shared in their Drive and Google emails them. Then we build a ready message that carries the shared passphrase — send that.",
   "دسترسی به فایل داده نشد (۴۰۳). مطمئن شو با همان حسابی وارد شده‌ای که فایل به آن به اشتراک گذاشته شده و فایل در «اشتراک‌شده با من» در درایوی تو هست.": "Access to the file was denied (403). Make sure you are signed in with the same account the file was shared with, and that the file is under “Shared with me” in your Drive.",
   "نشستِ گوگل منقضی شده. یک‌بار دیگر وارد شو.": "Your Google session expired. Sign in again.",
+  "فعال‌کردنِ «باز کردن با»": "Enable “Open with”",
+  "انجام شد. حالا فایلِ مشترک را از برنامهٔ درایو باز کن و از منوی «باز کردن با» همین اپ را انتخاب کن — برنامه خودش باز می‌شود و فایل آماده است.": "Done. Now open the shared file from the Drive app and choose this app under “Open with” — the app opens itself and the file is ready.",
+  "«باز کردن با» فعال شد": "“Open with” enabled",
+  "نشد: {e}. اگر scopeِ drive.install در صفحهٔ رضایتِ کنسولِ گوگل تعریف نشده باشد، باید آن را اضافه کنی.": "Failed: {e}. If the drive.install scope is not defined in the Google Cloud consent screen, you need to add it there.",
+  "فایلِ مشترک دریافت شد. رمزِ مشترک را وارد کن.": "Shared file received. Enter the shared passphrase.",
 };

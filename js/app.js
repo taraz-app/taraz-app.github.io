@@ -20,7 +20,7 @@ import { hasGeminiKey } from './scan.js';
 import { render, setRender } from './view.js';
 import { setOnSave, onSaveSubscribe, state, curStats } from './state.js';
 import * as sharedsync from './sharedsync.js';
-import { openSharedPanel, startSharedAuto } from './sharedpanel.js';
+import { openSharedPanel, startSharedAuto, openSharedAdopt } from './sharedpanel.js';
 import { consumeFileIdFromUrl } from './sharedpicker.js';
 import { guideAfterRender } from './guide.js';
 import { celebrateAfterRender } from './clarity.js';
@@ -905,10 +905,18 @@ try {
 try {
   const picked = consumeFileIdFromUrl();
   if (picked) {
+    // «باز کردن با» از درایو: فایل را انتخاب‌شده فرض می‌کنیم و پنجرهٔ
+    // پذیرفتن را خودمان باز می‌کنیم ⇒ کاربر فقط رمز را می‌زند.
     window.__sharedPickedFileId = picked;
+    const openAdopt = function () {
+      try {
+        openSharedAdopt();
+      } catch (e) {}
+    };
+    setTimeout(openAdopt, 1200);
     setTimeout(function () {
-      toast(tr('فایلِ مشترک دریافت شد. از «دفترِ مشترک» آن را بپذیر.'));
-    }, 900);
+      toast(tr('فایلِ مشترک دریافت شد. رمزِ مشترک را وارد کن.'));
+    }, 1600);
   }
 } catch (e) {}
 

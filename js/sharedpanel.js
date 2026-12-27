@@ -24,6 +24,7 @@ import {
   sharedDriveTransport,
   currentAccessToken,
   freshAccessToken,
+  requestDriveInstall,
   GOOGLE_PICKER_API_KEY,
   GOOGLE_PROJECT_NUMBER,
   shareDriveFileWithEmail,
@@ -188,6 +189,8 @@ export function openSharedAdopt() {
     '<div class="hint" id="shAdoptErr" style="display:none;color:#fb7185"></div>' +
     '<button class="btn primary block" style="margin-top:12px" onclick="sharedAdoptDo()">' + esc(tr('پذیرفتن')) + '</button>' +
     '<button class="btn block" style="margin-top:8px" onclick="sharedAdoptPick()">' + esc(tr('انتخابِ فایل از درایو')) + '</button>' +
+    '<button class="btn block" style="margin-top:8px" onclick="sharedAdoptOpenWith()">' + esc(tr('فعال‌کردنِ «باز کردن با»')) + '</button>' +
+    '<div class="hint" id="shOpenWithHint" style="display:none;margin-top:8px"></div>' +
     '<div class="hint" style="margin-top:8px">' + esc(tr('با scopeِ «drive.file» باید فایل را یک‌بار به این اپ بدهی: یا همین‌جا انتخابش کن، یا از برنامهٔ درایو با «باز کردن با» این اپ بازش کن.')) + '</div>'
   );
   setTimeout(() => {
@@ -241,6 +244,41 @@ export async function sharedAdoptDo() {
     openSharedPanel();
   } catch (e) {
     fail(tr('پذیرفتن انجام نشد: {e}', { e: String((e && e.message) || e) }));
+  } finally {
+    busy = false;
+  }
+}
+
+// ─── «باز کردن با» (مسیرِ دوم، مستقل از Picker) ─────────────────────────
+// با این دکمه، scopeِ drive.install گرفته می‌شود ⇒ اپ در منوی «باز کردن
+// با»ِ درایو ظاهر می‌شود و طرفِ دیگر می‌تواند فایلِ مشترک را مستقیم از
+// درایو با این اپ باز کند (و همان لحظه دسترسی هم ساخته می‌شود).
+export async function sharedAdoptOpenWith() {
+  if (busy) return;
+  const hint = document.getElementById('shOpenWithHint');
+  const show = (txt, ok) => {
+    if (!hint) return;
+    hint.style.display = '';
+    hint.textContent = txt;
+    hint.style.color = ok ? '#34d399' : '#fb7185';
+  };
+  busy = true;
+  try {
+    const res = await requestDriveInstall();
+    if (res.ok) {
+      show(
+        tr('انجام شد. حالا فایلِ مشترک را از برنامهٔ درایو باز کن و از منوی «باز کردن با» همین اپ را انتخاب کن — برنامه خودش باز می‌شود و فایل آماده است.'),
+        true
+      );
+      toast(tr('«باز کردن با» فعال شد') + ' ✓');
+    } else {
+      show(
+        tr('نشد: {e}. اگر scopeِ drive.install در صفحهٔ رضایتِ کنسولِ گوگل تعریف نشده باشد، باید آن را اضافه کنی.', { e: res.reason || '?' }),
+        false
+      );
+    }
+  } catch (e) {
+    show(tr('نشد: {e}', { e: String((e && e.message) || e) }), false);
   } finally {
     busy = false;
   }
@@ -552,6 +590,7 @@ if (typeof window !== 'undefined') {
   window.openSharedAdopt = openSharedAdopt;
   window.sharedAdoptDo = sharedAdoptDo;
   window.sharedAdoptPick = sharedAdoptPick;
+  window.sharedAdoptOpenWith = sharedAdoptOpenWith;
   window.sharedUnlockDo = sharedUnlockDo;
   window.openSharedPass = openSharedPass;
   window.sharedCopyPass = sharedCopyPass;
