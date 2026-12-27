@@ -55,6 +55,22 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 - **A shared view of the history**: filter transactions by “shared (family)” or “personal (mine)”.
 - Records from before the family feature existed stay personal and behave exactly as before.
 
+### Shared book (multi-device)
+- **"Shared part only"**: only accounts with `scope==='shared'`, shared transactions, shared plans and members sync between devices. Personal notes and each person's private data **never** enter the shared file (field whitelist in `js/sharedmodel.js`).
+- **Serverless**: the shared file (`capital-shared-v1.json`) stays in the Drive of whoever created it; every polling cycle reads and writes it. Encryption: a random data key wrapped with PBKDF2 from the "shared passphrase"; the passphrase itself is encrypted inside the envelope under that key so it can be shown to the other side again after unlocking.
+- **Flow**: the first side creates the shared book and picks a shared passphrase ⇒ the file is shared with the other person's email ⇒ the passphrase is sent to them ⇒ they grant the file to the app once (Google Picker or "Open with") and enter the passphrase.
+- **`drive.file` caveat**: email permission alone is not enough — the recipient must grant the file to the app **once** with their own token (Google Picker or "Open with"). Enabling the Picker needs one Browser API key.
+
+#### Picker setup (one-time, by the project owner)
+1. Open the `802769209005` project in the [Google Cloud Console](https://console.cloud.google.com/).
+2. **APIs & Services → Credentials → Create credentials → API key** ⇒ type **Browser** ⇒ restricted to `https://taraz-app.github.io/*`.
+3. Put the key in `GOOGLE_PICKER_API_KEY` in `js/sync.js`.
+4. Bump the version in `js/utils.js`, `index.html` (`?v=`), both READMEs and `sw.js` (`CACHE`), then deploy.
+
+#### Alternative: "Open with" (no API key, but two console settings)
+1. Add the `https://www.googleapis.com/auth/drive.install` scope to the consent screen and to `worker/taraz-sync.js` (and redeploy the worker).
+2. **Google Drive API → Drive UI integration**: set `Open URL` to `https://taraz-app.github.io/` and `Default MIME types` to `application/json`.
+
 ### Assets
 - **Accounts**: bank cards, cash, crypto, online wallets, grouped by institution; multi‑currency with per‑currency rates; opening balance; last‑4 digits. Each account is personal or shared with the family.
 - **Picking an account in every form**: a mosaic of all accounts at the same tile size as before (bank logo + name + balance) that you swipe left and right to browse and tap to choose; the selected account sits first and the rest follow by how often you use them. The “All accounts” tile opens the full sheet with search (name/bank/last‑4) and grouping by institution. In an account‑to‑account transfer the source account does not appear in the destination list (and vice versa), and if a change would make the two sides the same, the other side moves to a different account automatically.

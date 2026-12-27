@@ -62,10 +62,11 @@ export function pickSharedFile({ token, apiKey, appId, title } = {}) {
             .setTitle(title || '')
             .addView(view)
             .setCallback((data) => {
-              if (data.action === google.picker.Action.PICKED) {
+              const A = picker.Action || {};
+              if (data.action === A.PICKED) {
                 const doc = data.docs && data.docs[0];
                 resolve(doc && doc.id ? doc.id : null);
-              } else if (data.action === google.picker.Action.CANCEL) {
+              } else if (data.action === A.CANCEL) {
                 resolve(null);
               }
               // ACTION.GO_BACK و ACTION.MAXIMIZED نادیده گرفته می‌شوند

@@ -1359,4 +1359,5 @@ export default {
   "اول یک‌بار «همگام‌سازیِ همین حالا» را بزن تا فایل ساخته شود": "Tap “Sync now” once so the file is created",
   "فایلِ مشترک هنوز ساخته نشده": "The shared file has not been created yet",
   "نکته: با scopeِ «drive.file»، ایمیل به‌تنهایی کافی نیست. طرفِ دیگر باید فایل را یک‌بار با «انتخاب از درایو» یا «باز کردن با» به این اپ هم بدهد.": "Note: with the “drive.file” scope, email alone is not enough — the other person must also grant the file to this app once, via “Pick from Drive” or “Open with”.",
+  "انتخاب از درایو هنوز فعال نیست: کلیدِ API لازم است. به‌جایش فایلِ مشترک را از برنامهٔ درایو با «باز کردن با» این اپ باز کن.": "Picking from Drive is not enabled yet: an API key is required. Instead, open the shared file from the Drive app with “Open with” this app.",
 };
