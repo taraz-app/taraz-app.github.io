@@ -248,9 +248,19 @@ setOnSave(scheduleSync);
 
 // دفترِ مشترک: هر ذخیرهٔ محلی، دفترِ مشترک را «کثیف» مي‌کند تا در
 // چرخهٔ بعدي push شود. (همگام‌سازیِ شخصي جداگانه است.)
+let sharedPushTimer = null;
 onSaveSubscribe(() => {
   if (!sharedsync.isEnabled()) return;
   sharedsync.markDirty();
+  // ارسالِ فوری (با کمی تأخیر تا چند ذخیرهٔ پشت‌سرهم یکی شود): وگرنه
+  // تا چرخهٔ بعدیِ polling (۴۵ ثانیه) طرفِ مقابل چیزی نمی‌بیند.
+  if (sharedPushTimer) clearTimeout(sharedPushTimer);
+  sharedPushTimer = setTimeout(() => {
+    sharedPushTimer = null;
+    try {
+      sharedsync.syncOnce(sharedDriveTransport());
+    } catch (e) {}
+  }, 2500);
 });
 
 const TABS = [
@@ -899,6 +909,13 @@ try {
 } catch (e) {
   console.error(e);
 }
+// خودترمیمی: اگر دفترِ مشترک روشن شد ولی polling خاموش ماند، دوباره روشنش
+// کن. (بوت فقط یک‌بار بررسی می‌کند و ممکن است آن‌وقت هنوز دفتری نبوده.)
+setInterval(function () {
+  try {
+    if (sharedsync.isEnabled() && !sharedsync.isPolling()) startSharedAuto();
+  } catch (e) {}
+}, 30000);
 // تنها راهِ دادنِ دسترسی به فایلِ مشترک، Google Picker است (مسیرِ
 // «باز کردن با» حذف شد).
 

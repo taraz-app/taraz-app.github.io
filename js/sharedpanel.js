@@ -253,6 +253,10 @@ export async function sharedCreateDo() {
   try {
     await shared.createShared(a);
     await shared.syncOnce(sharedDriveTransport());
+    // polling را روشن کن: تا وقتی این صدا زده نشود، همگام‌سازیِ خودکار
+    // اصلاً شروع نمی‌شود (قبلاً فقط هنگامِ بوتِ برنامه بررسی می‌شد و آن‌وقت
+    // که دفتر هنوز ساخته نشده بود، برای همیشه خاموش می‌ماند).
+    startSharedAuto();
     toast(tr('دفترِ مشترک ساخته شد') + ' ✓');
     openSharedPanel();
   } catch (e) {
@@ -370,6 +374,8 @@ export async function sharedAdoptDo() {
     // دیگری نگردند (و دفتر دو نسخه نشود).
     shared.setFileId(fileId);
     await shared.syncOnce(transport);
+    // همانِ بالا: بعد از پذیرفتن هم باید polling روشن شود.
+    startSharedAuto();
     toast(tr('دفترِ مشترک پذیرفته شد') + ' ✓');
     openSharedPanel();
   } catch (e) {

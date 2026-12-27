@@ -378,6 +378,11 @@ export function startPolling(transport, ms) {
   }, ms || POLL_MS);
   return pollTimer;
 }
+// آیا polling روشن است؟ (برای خودترمیمی)
+export function isPolling() {
+  return !!pollTimer;
+}
+
 export function stopPolling() {
   if (pollTimer) {
     clearInterval(pollTimer);

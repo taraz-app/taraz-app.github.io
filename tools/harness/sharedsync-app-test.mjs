@@ -634,4 +634,40 @@ const $ = app.$;
   check('و شمارِ رکوردِ مشترک نشان داده می‌شود', /رکوردِ مشترک/.test(html), html.slice(0, 400));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۲۱) polling باید بعد از ساختن/پذیرفتن روشن شود
+//     (وگرنه فقط «همگام‌سازیِ همین حالا» کار می‌کند و خودکار نه!)
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const shared = await app.mod('js/sharedsync.js');
+  const panel = await app.mod('js/sharedpanel.js');
+  const fs3 = await import('node:fs');
+
+  shared.stopPolling();
+  check('اولش polling خاموش است', shared.isPolling() === false);
+
+  // ساختنِ دفترِ مشترک
+  panel.openSharedCreate();
+  app.$('shNewPass').value = 'abcd';
+  app.$('shNewPass2').value = 'abcd';
+  await panel.sharedCreateDo();
+  check('بعد از ساختنِ دفتر، polling روشن شد', shared.isPolling() === true);
+  shared.stopPolling();
+
+  // کدِ منبع: خودترمیمی + ارسالِ فوری
+  const appSrc = fs3.readFileSync(app.REPO + '/js/app.js', 'utf8');
+  check('و app.js خودترمیمی دارد (isPolling)',
+    /isPolling\(\)/.test(appSrc) && /startSharedAuto\(\)/.test(appSrc));
+  check('و ارسالِ فوری پس از ذخیره',
+    /sharedPushTimer/.test(appSrc) && /sharedsync\.syncOnce\(sharedDriveTransport\(\)\)/.test(appSrc));
+
+  // کدِ منبعِ پنل: ساختن و پذیرفتن هر دو polling را روشن می‌کنند
+  const panelSrc = fs3.readFileSync(app.REPO + '/js/sharedpanel.js', 'utf8');
+  const createPart = panelSrc.slice(panelSrc.indexOf('export async function sharedCreateDo'));
+  const adoptPart = panelSrc.slice(panelSrc.indexOf('export async function sharedAdoptDo'));
+  check('و sharedCreateDo هم polling را روشن می‌کند',
+    createPart.indexOf('startSharedAuto()') > 0);
+  check('و sharedAdoptDo هم', adoptPart.indexOf('startSharedAuto()') > 0);
+}
+
 R.done(app.problems);
