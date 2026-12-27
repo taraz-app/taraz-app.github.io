@@ -409,6 +409,14 @@ const $ = app.$;
   check('و setAppId را دارد (لازم برای drive.file)', /setAppId/.test(src));
   check('و setDeveloperKey را دارد', /setDeveloperKey/.test(src));
   check('و setOAuthToken را دارد', /setOAuthToken/.test(src));
+  check('و fallbackِ gapi.load دارد', /gapi\.load\(\s*'picker'/.test(src));
+
+  // کلیدِ Picker باید تنظیم باشد، وگرنه دکمهٔ «انتخاب از درایو» کار نمی‌کند
+  const syncSrc = fs.readFileSync(app.REPO + '/js/sync.js', 'utf8');
+  const m = syncSrc.match(/GOOGLE_PICKER_API_KEY\s*=\s*'([^']*)'/);
+  check('کلیدِ Picker تنظیم شده', !!(m && m[1].startsWith('AIza')), m ? m[1] : 'not found');
+  check('و شمارهٔ پروژه درست است',
+    /GOOGLE_PROJECT_NUMBER\s*=\s*'(\d+)'/.test(syncSrc));
 }
 
 R.done(app.problems);

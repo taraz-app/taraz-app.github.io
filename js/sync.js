@@ -16,9 +16,10 @@ import { t as tr } from './i18n.js';
 export const GOOGLE_CLIENT_ID = '802769209005-a06b9ksp00sbm22hslhdbsumk8j6hmhm.apps.googleusercontent.com';
 // شمارهٔ پروژهٔ کلود (پیشوندِ شناسهٔ کلاینت) — برای Picker لازم است
 export const GOOGLE_PROJECT_NUMBER = '802769209005';
-// کلیدِ API برای Google Picker. اگر خالی باشد، دکمهٔ Picker پیامِ
-// راهنما نشان می‌دهد و کاربر می‌تواند از مسیرِ «باز کردن با» استفاده کند.
-export const GOOGLE_PICKER_API_KEY = '';
+// کلیدِ API برای Google Picker (نوع Browser ⇒ عمومی است و می‌تواند در
+// کدِ سمتِ کلاینت باشد). محدودیت‌ها: referrer = https://taraz-app.github.io/*
+// و https://docs.google.com/* ؛ API = Picker + Drive.
+export const GOOGLE_PICKER_API_KEY = 'AIzaSyB2vcvobT3JWeDSx9RxFxhC1NMB6DxBpf8';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_FILENAME = 'capital-app-data.json';
 const DRIVE_FILE_KEY = 'capital_app_drive_file_id';

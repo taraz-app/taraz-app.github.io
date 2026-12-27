@@ -28,11 +28,32 @@ export function loadPicker() {
     s.src = PICKER_SRC;
     s.async = true;
     s.onload = () => {
-      if (window.google && window.google.picker) resolve(window.google.picker);
-      else {
-        pickerPromise = null;
-        reject(new Error('picker-unavailable'));
+      if (window.google && window.google.picker) return resolve(window.google.picker);
+      // گوگل می‌گوید کتابخانهٔ Picker باید صریحاً صدا زده شود:
+      //   gapi.load('picker', callback)
+      // اگر خودکار لود نشده بود، همین الان صدایش می‌زنیم.
+      if (window.gapi && typeof window.gapi.load === 'function') {
+        try {
+          window.gapi.load('picker', {
+            callback: function () {
+              if (window.google && window.google.picker) resolve(window.google.picker);
+              else {
+                pickerPromise = null;
+                reject(new Error('picker-unavailable'));
+              }
+            },
+            onerror: function () {
+              pickerPromise = null;
+              reject(new Error('picker-load-failed'));
+            },
+          });
+          return;
+        } catch (e) {
+          /* به مسیرِ خطا می‌ریم */
+        }
       }
+      pickerPromise = null;
+      reject(new Error('picker-unavailable'));
     };
     s.onerror = () => {
       pickerPromise = null;
@@ -56,6 +77,12 @@ export function pickSharedFile({ token, apiKey, appId, title } = {}) {
           view = new picker.DocsView(picker.ViewId.DOCS)
             .setIncludeFolders(false)
             .setSelectFolderEnabled(false);
+          // تازه‌ترین‌ها بالا ⇒ فایلِ مشترک زود پیدا شود.
+          // (مسیرِ ثابت در نسخه‌های مختلف فرق دارد ⇒ اگر نبود، بی‌خیال)
+          try {
+            const sb = picker.DocsView && picker.DocsView.DocsViewSortBy;
+            if (sb && sb.MODIFIED_DESC) view.setSortBy(sb.MODIFIED_DESC);
+          } catch (e) {}
           const builder = new picker.PickerBuilder()
             .setDeveloperKey(apiKey || '')
             .setOAuthToken(token)
