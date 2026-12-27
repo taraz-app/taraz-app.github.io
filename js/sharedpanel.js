@@ -98,6 +98,47 @@ function fmtVal(v) {
   return String(v);
 }
 
+// ─── سیاستِ «اشتراک‌گذاریِ دوباره» ────────────────────────────────────────
+//
+// پرسشِ واقعی: «طرفِ مقابل می‌تواند این دفتر را با کسِ سوم به اشتراک
+// بگذارد؟» پاسخِ ما: فقط سازنده این را تعیین می‌کند.
+//
+// چه کسی «سازنده» است؟ خودِ گوگل می‌گوید (صاحبانِ فایل) ⇒ گیرنده نمی‌تواند
+// خودش را سازنده جا بزند. سیاست داخلِ پاکتِ رمز‌شده می‌رود ⇒ از راهِ فایل
+// به طرفِ مقابل می‌رسد.
+function policyBox(s) {
+  const owner = !!s.isOwner;
+  const allowed = !!s.reshare;
+  if (owner) {
+    return (
+      '<div class="field"><label>' + esc(tr('اشتراک‌گذاریِ دوباره')) + '</label>' +
+      '<div class="hint">' +
+      esc(
+        allowed
+          ? tr('طرفِ مقابل می‌تواند این دفتر را با کسِ دیگری هم به اشتراک بگذارد.')
+          : tr('طرفِ مقابل نمی‌تواند این دفتر را با کسِ دیگری به اشتراک بگذارد.')
+      ) +
+      '</div>' +
+      '<button class="btn block" style="margin-top:6px" onclick="sharedReshareToggle()">' +
+      esc(allowed ? tr('ممنوع کردن') : tr('اجازه دادن')) +
+      '</button>' +
+      '<div class="hint" style="margin-top:6px">' +
+      esc(tr('اگر گیرنده قبلاً کسِ دیگری را اضافه کرده باشد، با «مدیریتِ دسترسی‌ها» دسترسیِ او را هم بردار.')) +
+      '</div></div>'
+    );
+  }
+  return (
+    '<div class="field"><label>' + esc(tr('اشتراک‌گذاریِ دوباره')) + '</label>' +
+    '<div class="hint">' +
+    esc(
+      allowed
+        ? tr('سازنده اجازه داده که این دفتر را با کسِ دیگری هم به اشتراک بگذاری.')
+        : tr('سازنده اجازه نداده که این دفتر را با کسِ دیگری به اشتراک بگذاری.')
+    ) +
+    '</div></div>'
+  );
+}
+
 // ─── صفحهٔ اصلیِ دفترِ مشترک ─────────────────────────────────────────────
 export function openSharedPanel() {
   const s = shared.status();
@@ -116,9 +157,10 @@ export function openSharedPanel() {
       ${s.unlocked ? `
       <button class="btn primary block" onclick="sharedSyncNow()">${tr('همگام‌سازیِ همین حالا')}</button>
       <button class="btn block" style="margin-top:8px" onclick="openSharedPass()">${tr('نمایشِ رمزِ مشترک')}</button>
-      <button class="btn block" style="margin-top:8px" onclick="openSharedInvite()">${tr('اشتراک‌گذاری با دیگری')}</button>
+      ${s.isOwner || s.reshare ? `<button class="btn block" style="margin-top:8px" onclick="openSharedInvite()">${tr('اشتراک‌گذاری با دیگری')}</button>` : ''}
       <button class="btn block" style="margin-top:8px" onclick="openSharedAccess()">${tr('مدیریتِ دسترسی‌ها')}</button>
       <button class="btn block" style="margin-top:8px" onclick="sharedCopyLink()">${tr('رونوشتِ لینکِ فایل')}</button>` : ''}
+      ${policyBox(s)}
       ${conflictBox(s)}
       <button class="btn danger block" style="margin-top:8px" onclick="openSharedDisable()">${tr('خروج از دفترِ مشترکِ این دستگاه')}</button>
     `
@@ -420,6 +462,10 @@ export async function sharedInviteDo() {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(tr('ایمیل درست نیست'));
   const s = shared.status();
   if (!s.fileId) return fail(tr('فایلِ مشترک هنوز ساخته نشده'));
+  // سیاستِ سازنده: اگر اجازه نداده، اصلاً به سراغِ درایو نمی‌رویم.
+  if (!shared.canReshare()) {
+    return fail(tr('سازنده اجازه نداده که این دفتر با کسِ دیگری به اشتراک گذاشته شود.'));
+  }
 
   busy = true;
   try {
@@ -557,6 +603,37 @@ export async function sharedSyncNow() {
   } finally {
     busy = false;
   }
+}
+
+// ─── عوض‌کردنِ سیاستِ اشتراک‌گذاریِ دوباره (فقط سازنده) ───────────────────
+export async function sharedReshareToggle() {
+  if (busy) return;
+  const s = shared.status();
+  if (!s.isOwner) {
+    toast(tr('فقط سازنده می‌تواند این را عوض کند'));
+    return;
+  }
+  const next = !s.reshare;
+  const res = shared.setReshare(next);
+  if (!res.ok) {
+    toast(tr('عوض‌کردنِ سیاست انجام نشد: {e}', { e: res.reason || '?' }));
+    return;
+  }
+  busy = true;
+  try {
+    // سیاست باید به طرفِ مقابل برسد ⇒ یک همگام‌سازیِ کامل
+    const out = await shared.syncOnce(sharedDriveTransport());
+    if (out && out.ok === false) {
+      toast(tr('سیاست عوض شد ولی هنوز به طرفِ مقابل نرسید: {e}', { e: out.reason || out.error || '?' }));
+    } else {
+      toast(next ? tr('اجازه داده شد') + ' ✓' : tr('ممنوع شد') + ' ✓');
+    }
+  } catch (e) {
+    toast(tr('سیاست عوض شد ولی فرستادن نشد: {e}', { e: String((e && e.message) || e) }));
+  } finally {
+    busy = false;
+  }
+  openSharedPanel();
 }
 
 // ─── مدیریتِ دسترسی‌ها (سمتِ صاحبِ فایل) ──────────────────────────────────
@@ -713,4 +790,5 @@ if (typeof window !== 'undefined') {
   window.sharedDisableDo = sharedDisableDo;
   window.openSharedAccess = openSharedAccess;
   window.sharedRevokeDo = sharedRevokeDo;
+  window.sharedReshareToggle = sharedReshareToggle;
 }

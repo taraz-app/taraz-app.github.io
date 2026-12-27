@@ -963,6 +963,29 @@ export function sharedDriveTransport() {
   };
 }
 
+// ─── صاحبانِ فایل (حقیقتِ سرور، نه چیزی که در فایل نوشته شده) ───────────
+//
+// این همان چیزی است که تعیین می‌کند «سازنده» کی است: گوگل خودش می‌گوید
+// چه حسابی صاحبِ فایل است. طرفِ دیگر نمی‌تواند این را جعل کند، چون
+// انتقالِ مالکیت فقط با خودِ صاحب ممکن است.
+export function driveFileOwners(fileId) {
+  if (!fileId) return Promise.resolve({ ok: false, owners: [] });
+  return driveFetch(
+    'https://www.googleapis.com/drive/v3/files/' +
+      encodeURIComponent(fileId) +
+      '?fields=owners(emailAddress,displayName)&supportsAllDrives=true'
+  )
+    .then(function (r) {
+      if (!r.ok) return { ok: false, owners: [] };
+      return r.json().then(function (j) {
+        return { ok: true, owners: (j && j.owners) || [] };
+      });
+    })
+    .catch(function () {
+      return { ok: false, owners: [] };
+    });
+}
+
 // ─── مدیریتِ دسترسی‌ها روی فایلِ مشترک ────────────────────────────────────
 //
 // چه کسی می‌تواند permission را حذف کند؟

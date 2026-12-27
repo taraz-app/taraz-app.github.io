@@ -48,6 +48,7 @@ import {
   mergeRecords,
   mergeRates,
   applyShared,
+  normalizePolicy,
 } from './sharedmodel.js';
 
 // ─── یک چرخهٔ کامل ───────────────────────────────────────────────────────
@@ -65,6 +66,7 @@ export async function syncBook(opts) {
     fileId,           // شناسهٔ فایلِ شناخته‌شده (اگر داریم)
     decrypt,          // (envelope) => book  (برای رمزگشاییِ نسخهٔ دوردست)
     seal,             // (payload) -> envelope  (برای رمزکردنِ نسخهٔ ارسالی)
+    isOwner,          // آیا این دستگاه، سازندهٔ دفتر است؟ (سیاست را می‌نویسد)
   } = opts;
 
   const out = {
@@ -151,6 +153,15 @@ export async function syncBook(opts) {
     ? mergeRates(book.rates || {}, remoteBook.rates)
     : mergeRates(book.rates || {}, sharedRates(state));
 
+  // ── ۶٫۱) سیاستِ اشتراک‌گذاریِ دوباره ──
+  //    فقط دستگاهِ سازنده می‌تواند این سیاست را عوض کند. بقیه آن را از
+  //    نسخهٔ دوردست می‌گیرند (fail-closed: نبودِ سیاست ⇒ «ممنوع»).
+  const localPolicy = normalizePolicy(book.policy);
+  let policy = localPolicy;
+  if (!isOwner) {
+    if (remoteBook) policy = normalizePolicy(remoteBook.policy);
+  }
+
   // ── ۷) نوشتن به دوردست ──
   //    «union/replay»: نسخهٔ ارسالی = کلِ unionِ ادغام‌شده (نه فقط تغییراتِ
   //    خودمان) و در *هر* چرخه دوباره نوشته می‌شود. دلیلش این است که درایو
@@ -169,6 +180,7 @@ export async function syncBook(opts) {
         kind: book.kind,
         records: merged,
         rates: rates || {},
+        policy: policy,
         updatedAt: now || Date.now(),
       };
       const envelope = seal ? await seal(payload) : payload;
@@ -184,6 +196,7 @@ export async function syncBook(opts) {
   // ── ۸) به‌روزرسانیِ کتابِ محلی و پایه ──
   book.records = merged;
   book.rates = rates;
+  book.policy = policy;
   //    پایه = آخرین تصویرِ *دوردست* (نه آنچه ما نوشتیم!). اگر نتوانستیم
   //    دوردست را بخوانیم، پایهٔ قبلی دست‌نخورده می‌ماند تا تعارض‌ها درست تشخیص
   //    داده شوند.

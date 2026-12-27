@@ -16,15 +16,19 @@
 
 import { store } from './utils.js';
 import { state, replaceState } from './state.js';
-import { emptyBook, SHARED_FILE_KIND, SHARED_VERSION } from './sharedmodel.js';
+import { emptyBook, SHARED_FILE_KIND, SHARED_VERSION, normalizePolicy } from './sharedmodel.js';
 import { syncBook } from './sharedsync-core.js';
 import * as vault from './sharedvault.js';
+import { driveFileOwners, currentAccountEmail } from './sync.js';
 
 export const SHARED_DRIVE_FILENAME = 'capital-shared-v1.json';
 const LOCAL_KEY = 'capital_shared_book';
 const VAULT_KEY = 'capital_shared_vault';
 const WRITER_KEY = 'capital_shared_writer';
 const FILE_KEY = 'capital_shared_file_id';
+// نشانهٔ «سازنده» — فقط روی همین دستگاه می‌ماند و هرگز در فایلِ مشترک
+// نوشته نمی‌شود ⇒ گیرنده نمی‌تواند خودش را سازنده جا بزند.
+const OWNER_KEY = 'capital_shared_owner';
 const POLL_MS = 45000;
 
 // وضعیتِ محلی
@@ -39,6 +43,10 @@ let lastError = '';
 let pendingPush = false;
 let conflictLog = [];
 let onConflict = () => {};
+// نقشِ این دستگاه: 'owner' | 'not' | null (هنوز معلوم نیست)
+// منبعِ حقیقت: خودِ گوگل (صاحبانِ فایل) + نشانهٔ محلیِ سازندگی.
+let ownerState = null;
+let ownerCheckedAt = 0;
 
 // ─── شناسهٔ دستگاه ────────────────────────────────────────────────────────
 export function myWriterId() {
@@ -62,6 +70,8 @@ export function isEnabled() {
 export function status() {
   return {
     enabled: !!book,
+    isOwner: isOwner(),
+    reshare: policyValue(),
     unlocked: vault.isUnlocked(),
     records: book ? Object.keys(book.records || {}).length : 0,
     lastSyncAt,
@@ -95,6 +105,80 @@ export function loadLocalBook() {
   return book;
 }
 
+// ─── سازنده و سیاستِ اشتراک‌گذاریِ دوباره ────────────────────────────────
+//
+// «سازنده» = دستگاهی که دفتر را ساخته. نشانه‌اش فقط محلی است و در فایلِ
+// مشترک نمی‌رود ⇒ هیچ‌کسِ دیگری نمی‌تواند ادعای سازندگی کند.
+// با «کدِ سازنده» می‌شود نقش را به دستگاهِ دیگری (مثلاً لپ‌تاپ) منتقل کرد.
+export function isOwner() {
+  // نشانهٔ محلی (همین دستگاه دفتر را ساخته) یا حقیقتِ گوگل (همین حساب،
+  // صاحبِ فایل است) ⇒ روی دستگاهِ دومِ سازنده هم درست کار می‌کند.
+  try {
+    if (store.get(OWNER_KEY)) return true;
+  } catch (e) {}
+  return ownerState === 'owner';
+}
+
+// از گوگل می‌پرسد صاحبِ فایل کیست (با حافظه‌ی کوتاه تا هر چرخهٔ
+// همگام‌سازی یک درخواستِ اضافه نرود).
+export async function refreshOwnership(force) {
+  if (!force && ownerState && Date.now() - ownerCheckedAt < 5 * 60000) return ownerState;
+  ownerCheckedAt = Date.now();
+  if (!driveFileId) {
+    ownerState = null;
+    return ownerState;
+  }
+  const res = await driveFileOwners(driveFileId);
+  if (!res.ok || !res.owners || !res.owners.length) {
+    ownerState = null; // نمی‌دانیم ⇒ با نشانهٔ محلی تصمیم می‌گیریم
+    return ownerState;
+  }
+  const me = String(currentAccountEmail() || '').toLowerCase();
+  const isMe = !!me && res.owners.some((o) => String(o.emailAddress || '').toLowerCase() === me);
+  ownerState = isMe ? 'owner' : 'not';
+  return ownerState;
+}
+
+// خودِ سیاست (یعنی «آیا طرفِ مقابل اجازه دارد دوباره به اشتراک بگذارد؟»)
+export function policyValue() {
+  if (!book) return false;
+  return !!normalizePolicy(book.policy).reshare;
+}
+
+// آیا این دستگاه اجازه دارد دفتر را با کسِ سوم به اشتراک بگذارد؟
+export function canReshare() {
+  if (isOwner()) return true; // سازنده همیشه می‌تواند
+  return policyValue();
+}
+
+// عوض‌کردنِ سیاست (فقط سازنده)
+export function setReshare(on) {
+  if (!book) return { ok: false, reason: 'no-book' };
+  if (!isOwner()) return { ok: false, reason: 'not-owner' };
+  book.policy = normalizePolicy({ reshare: !!on });
+  return { ok: true, policy: book.policy };
+}
+
+// کدِ سازنده (برای انتقالِ نقش به دستگاهِ دیگر) — محرمانه است
+export function ownerCode() {
+  try {
+    return store.get(OWNER_KEY) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// ادعای نقشِ سازنده با کد
+export function claimOwner(code) {
+  const c = String(code || '').trim();
+  if (!c) return { ok: false, reason: 'empty' };
+  const cur = ownerCode();
+  if (!cur) return { ok: false, reason: 'not-owner-anywhere' };
+  if (c !== cur) return { ok: false, reason: 'wrong-code' };
+  store.set(OWNER_KEY, c);
+  return { ok: true };
+}
+
 // ─── ساختِ دفترِ مشترکِ تازه ──────────────────────────────────────────────
 // یک «رمزِ مشترک» می‌سازد که هر دو طرف باید آن را بدانند.
 export async function createShared(passphrase) {
@@ -103,6 +187,14 @@ export async function createShared(passphrase) {
   book.records = {};
   book.base = {};
   book.rates = {};
+  // این دستگاه = سازنده ⇒ نشانهٔ سازندگی فقط همین‌جا ساخته می‌شود
+  try {
+    store.set(OWNER_KEY, vault.makeWriterId() + '.' + vault.makeWriterId());
+  } catch (e) {}
+  ownerState = 'owner';
+  ownerCheckedAt = Date.now();
+  // پیش‌فرض: طرفِ مقابل اجازهٔ اشتراک‌گذاریِ دوباره ندارد
+  book.policy = normalizePolicy({ reshare: false });
   await sealAndSave();
   return true;
 }
@@ -115,6 +207,11 @@ export async function createShared(passphrase) {
 export async function adoptShared(remoteEnvelope, passphrase) {
   const res = await vault.tryUnlock(remoteEnvelope, passphrase);
   if (!res.ok) return { ok: false, reason: res.reason };
+  // گیرنده سازنده نیست ⇒ نشانهٔ سازندگیِ محلی پاک می‌شود
+  try {
+    store.set(OWNER_KEY, '');
+  } catch (e) {}
+  ownerState = null; // تا وقتی گوگل نگفت، نمی‌دانیم
   envelope = remoteEnvelope;
   book = res.book && res.book.records ? res.book : emptyBook();
   if (!book.records) book.records = {};
@@ -151,6 +248,8 @@ export function disableShared() {
   store.set(LOCAL_KEY, '');
   store.set(VAULT_KEY, '');
   store.set(FILE_KEY, '');
+  store.set(OWNER_KEY, '');
+  ownerState = null;
   stopPolling();
 }
 
@@ -175,6 +274,7 @@ function payloadOf(recs, rates) {
     kind: book.kind,
     records: recs || {},
     rates: rates || {},
+    policy: normalizePolicy(book.policy),
     updatedAt: Date.now(),
   };
 }
@@ -194,6 +294,10 @@ export async function syncOnce(transport, opts = {}) {
   if (!vault.isUnlocked()) return { ok: false, reason: 'locked' };
   inFlight = true;
   try {
+    // نقشِ سازنده را از گوگل بپرس (تا دستگاهِ دومِ سازنده هم درست باشد)
+    try {
+      await refreshOwnership(false);
+    } catch (e) {}
     const out = await syncBook({
       book,
       state,
@@ -201,6 +305,7 @@ export async function syncOnce(transport, opts = {}) {
       writerId: myWriterId(),
       now: Date.now(),
       fileId: driveFileId,
+      isOwner: isOwner(),
       decrypt: async (env) => {
         const dk = vault.peekKey();
         if (!dk) throw new Error('locked');

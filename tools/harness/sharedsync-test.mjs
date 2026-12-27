@@ -93,6 +93,7 @@ function makeDevice(id) {
     book: M.emptyBook(),
     envelope: null,
     writerId: 'w_' + id,
+    isOwner: true, // نقشِ سازنده (در تستِ سیاست عوضش می‌کنیم)
     vault: new V.SharedVault(), // هر دستگاه گاوصندوقِ مستقلِ خودش را دارد
   };
 
@@ -127,6 +128,7 @@ function makeDevice(id) {
       writerId: dev.writerId,
       now: Date.now(),
       fileId: dev.fileId || '',
+      isOwner: !!dev.isOwner,
       decrypt: async (env) => {
         const dk = dev.vault.peekKey ? dev.vault.peekKey() : dev.vault.dk;
         return JSON.parse(await dev.vault.decryptWithKey(dk, env));
@@ -434,6 +436,69 @@ function makeDevice(id) {
   check('بدونِ transport هم کار می‌کند', !r.error, r.error || '');
   check('و رکوردها در کتابِ محلی آمدند', !!dev.book.records['tx:t1']);
   check('و هیچ pushای انجام نشد', !r.pushed);
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۳) سیاستِ «اشتراک‌گذاریِ دوباره»: فقط سازنده می‌تواند آن را عوض کند
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const A = makeDevice('A'); // سازنده
+  const B = makeDevice('B'); // گیرنده
+  A.isOwner = true;
+  B.isOwner = false;
+  const drive = { fileId: null, env: null };
+  const transport = {
+    find: async () => drive.fileId,
+    read: async () => drive.env,
+    write: async (id, env) => {
+      drive.env = env;
+      drive.fileId = 'F1';
+      return { fileId: 'F1' };
+    },
+  };
+  const peek = async (dev) => JSON.parse(await V.decryptWithKey(dev.vault.dk, drive.env));
+
+  await A.create('p');
+  await A.sync(transport);
+  let remote = await peek(A);
+  check('سیاست داخلِ فایلِ مشترک هست', !!(remote && remote.policy), JSON.stringify(remote && remote.policy));
+  check('و پیش‌فرض «ممنوع» است', remote.policy && remote.policy.reshare === false);
+
+  await B.adopt(drive.env, 'p');
+  await B.sync(transport);
+  check('گیرنده هم «ممنوع» را می‌بیند', B.book.policy && B.book.policy.reshare === false);
+
+  // ── سازنده اجازه می‌دهد ──
+  A.book.policy = { reshare: true };
+  await A.sync(transport);
+  remote = await peek(A);
+  check('سازنده می‌تواند اجازه بدهد', remote.policy && remote.policy.reshare === true);
+
+  // ── گیرنده می‌بیند که اجازه هست ──
+  await B.sync(transport);
+  check('گیرنده اجازه را از فایل می‌گیرد', B.book.policy && B.book.policy.reshare === true);
+
+  // ── گیرنده تلاش می‌کند سیاست را عوض کند ⇒ بی‌اثر ──
+  B.book.policy = { reshare: false };
+  await B.sync(transport);
+  remote = await peek(A);
+  check('گیرنده نمی‌تواند سیاست را عوض کند',
+    remote.policy && remote.policy.reshare === true, JSON.stringify(remote.policy));
+
+  // ── سازنده دوباره ممنوع می‌کند ──
+  A.book.policy = { reshare: false };
+  await A.sync(transport);
+  await B.sync(transport);
+  remote = await peek(A);
+  check('سازنده می‌تواند دوباره ممنوع کند', remote.policy && remote.policy.reshare === false);
+  check('و گیرنده همان را می‌بیند', B.book.policy && B.book.policy.reshare === false);
+
+  // ── گیرنده تلاش می‌کند اجازه بدهد ⇒ بی‌اثر ──
+  B.book.policy = { reshare: true };
+  await B.sync(transport);
+  remote = await peek(A);
+  check('گیرنده نمی‌تواند اجازه بدهد',
+    remote.policy && remote.policy.reshare === false, JSON.stringify(remote.policy));
 }
 
 R.done();

@@ -552,4 +552,68 @@ const $ = app.$;
   check('و تابعِ بازکردنِ پنل هم', /window\.openSharedAccess\s*=/.test(src));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۹) سیاستِ «اشتراک‌گذاریِ دوباره» — سازنده تعیین می‌کند
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const shared = await app.mod('js/sharedsync.js');
+  const panel = await app.mod('js/sharedpanel.js');
+
+  // ── سازنده ──
+  await shared.createShared('SECRET-PASS');
+  check('سازنده، سازنده است', shared.isOwner() === true);
+  check('و پیش‌فرض، اشتراک‌گذاریِ دوباره ممنوع است', shared.policyValue() === false);
+  check('ولی خودِ سازنده همیشه می‌تواند به اشتراک بگذارد', shared.canReshare() === true);
+
+  // سازنده اجازه می‌دهد
+  const setRes = shared.setReshare(true);
+  check('سازنده می‌تواند سیاست را عوض کند', setRes.ok === true, JSON.stringify(setRes));
+  check('و سیاست عوض شد', shared.policyValue() === true);
+  // …و دوباره می‌بندد (حالتِ پیش‌فرضِ گیرنده در ادامهٔ تست)
+  shared.setReshare(false);
+  check('و می‌تواند دوباره ببندد', shared.policyValue() === false);
+
+  // ── گیرنده: نشانهٔ سازندگی ندارد و صاحبِ فایل هم نیست ──
+  const utils = await app.mod('js/utils.js');
+  const savedOwner = utils.store.get('capital_shared_owner');
+  utils.store.set('capital_shared_owner', ''); // شبیه‌سازیِ دستگاهِ دوم
+  app.window.__fetchStub = async (url) => {
+    const u = String(url);
+    if (u.indexOf('fields=owners') >= 0) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({ owners: [{ emailAddress: 'owner@example.com' }] }),
+        text: async () => '', headers: { get: () => null },
+      };
+    }
+    return null;
+  };
+  await shared.refreshOwnership(true);
+  check('دستگاهِ دوم با حسابِ دیگر، سازنده نیست', shared.isOwner() === false);
+  check('و با سیاستِ «ممنوع» اجازهٔ اشتراک ندارد', shared.canReshare() === false);
+
+  // گیرنده تلاش می‌کند سیاست را عوض کند ⇒ رد می‌شود
+  const bad = shared.setReshare(true);
+  check('گیرنده نمی‌تواند سیاست را عوض کند', bad.ok === false && bad.reason === 'not-owner', JSON.stringify(bad));
+
+  // ── رابطِ کاربری ──
+  // سازنده: دکمهٔ اشتراک‌گذاری + کلیدِ سیاست هست
+  utils.store.set('capital_shared_owner', savedOwner || 'w_x');
+  panel.openSharedPanel();
+  let html = app.sheetHtml();
+  check('پنلِ سازنده دکمهٔ «اشتراک‌گذاری با دیگری» را دارد', html.includes('openSharedInvite()'), html.slice(0, 200));
+  check('و کلیدِ سیاست را دارد', html.includes('sharedReshareToggle()'));
+
+  // گیرنده: دکمهٔ اشتراک‌گذاری نیست، ولی توضیح هست
+  utils.store.set('capital_shared_owner', '');
+  await shared.refreshOwnership(true);
+  panel.openSharedPanel();
+  html = app.sheetHtml();
+  check('پنلِ گیرنده دکمهٔ اشتراک‌گذاری ندارد', !html.includes('openSharedInvite()'), html.slice(0, 300));
+  check('و به‌جایش توضیح می‌دهد', html.includes('share') || html.includes('اشتراک'), html.slice(0, 300));
+
+  app.window.__fetchStub = null;
+  utils.store.set('capital_shared_owner', savedOwner || '');
+}
+
 R.done(app.problems);
