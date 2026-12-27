@@ -1344,4 +1344,5 @@ export default {
   "با scopeِ «drive.file» باید فایل را یک‌بار به این اپ بدهی: یا همین‌جا انتخابش کن، یا از برنامهٔ درایو با «باز کردن با» این اپ بازش کن.": "With the “drive.file” scope you must grant the file to this app once: pick it here, or open it from the Drive app with “Open with” this app.",
   "فایلِ مشترک دریافت شد. از «دفترِ مشترک» آن را بپذیر.": "Shared file received. Accept it from the shared book.",
   "در دفترِ مشترک تعارضی پیش آمد": "A conflict occurred in the shared book",
+  "نسخهٔ جدید آماده است — از «دربارهٔ برنامه» اعمالش کن": "New version ready — apply it from “About the app”.",
 };

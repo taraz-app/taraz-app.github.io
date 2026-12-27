@@ -978,15 +978,38 @@ if ('serviceWorker' in navigator && allowSW) {
         kick(reg.waiting);
       }
       window.__applyUpdate = () => {
-        if (reg.waiting) kick(reg.waiting);
-        else location.reload();
-      };
-      window.__checkUpdate = () =>
+        if (reg.waiting) {
+          kick(reg.waiting);
+          return;
+        }
+        // سرویس‌ورکرِ تازه‌ای نیست ⇒ یک‌بار دیگر تلاش می‌کنیم، وگرنه
+        // صفحه را تازه می‌کنیم (fetch همیشه اول از شبکه می‌آید).
         reg
           .update()
           .then(() => {
+            if (reg.waiting) kick(reg.waiting);
+            else location.reload();
+          })
+          .catch(() => location.reload());
+      };
+      // نسخهٔ روی سرور را هم می‌خوانیم: اگر نسخه فرق کند، یعنی سرویس‌ورکر
+      // هنوز نسخهٔ تازه را نگرفته (یا نگرفته و reload نشده) ⇒ به کاربر بگو.
+      const remoteVersion = () =>
+        fetch('js/utils.js?u=' + Date.now(), { cache: 'no-store' })
+          .then((r) => (r.ok ? r.text() : ''))
+          .then((txt) => {
+            const m = txt.match(/APP_VERSION\s*=\s*'([^']+)'/);
+            return m && m[1] ? m[1] : '';
+          })
+          .catch(() => '');
+      window.__checkUpdate = () =>
+        reg
+          .update()
+          .then(() => remoteVersion())
+          .then((rv) => {
             if (reg.waiting) setUpd('ready');
             else if (reg.installing) setUpd('installing');
+            else if (rv && rv !== APP_VERSION) setUpd('ready');
             else setUpd('latest');
             return window.__appUpdate;
           })
@@ -998,6 +1021,18 @@ if ('serviceWorker' in navigator && allowSW) {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') reg.update();
       });
+      // بررسیِ نسخه در شروع: اگر سرور نسخهٔ تازه‌تری دارد، به کاربر بگو
+      // (سرویس‌ورکر خودش reload می‌کند، ولی گاهی لازم است دستی بزنی).
+      setTimeout(() => {
+        remoteVersion()
+          .then((rv) => {
+            if (rv && rv !== APP_VERSION) {
+              setUpd('ready');
+              toast(tr('نسخهٔ جدید آماده است — از «دربارهٔ برنامه» اعمالش کن'));
+            }
+          })
+          .catch(() => {});
+      }, 2500);
       reg.addEventListener('updatefound', () => {
         const w = reg.installing;
         if (!w) return;

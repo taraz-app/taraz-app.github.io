@@ -1,4 +1,7 @@
-const CACHE = 'capital-app-v173';
+// نامِ کش = نسخهٔ برنامه. عمداً به APP_VERSION گره خورده تا دو شمارهٔ
+// جدا (نسخهٔ برنامه و شمارهٔ کش) از هم جدا نیفتند — همان اتفاقی که باعث
+// می‌شد نسخهٔ جدید روی گوشی اعمال نشود. (تست هم این هم‌خوانی را چک می‌کند.)
+const CACHE = 'capital-app-v2.56.0';
 const ASSETS = [
   './',
   './index.html',
@@ -102,10 +105,19 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
+  // «addAll» اتمیک است: اگر حتی یکی از ۹۹ فایل به‌خاطرِ شبکهٔ ضعیفِ موبایل
+  // شکست بخورد، کلِ نصب رد می‌شود و سرویس‌ورکرِ قدیمی برای همیشه می‌ماند
+  // ⇒ نسخهٔ جدید هرگز به گوشی نمی‌رسد. پس تک‌تک می‌ریزیم و خطاها را
+  // نادیده می‌گیریم؛ کش فقط «پشتیبانِ آفلاین» است و fetch همیشه اول از
+  // شبکه می‌آید.
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(ASSETS.map((a) => new Request(a, { cache: 'reload' }))))
+      .then((c) =>
+        Promise.allSettled(
+          ASSETS.map((a) => c.add(new Request(a, { cache: 'reload' })))
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });

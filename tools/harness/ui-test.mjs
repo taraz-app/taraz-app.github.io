@@ -106,11 +106,27 @@ check('index.html به همان نسخه ارجاع می‌دهد', refs.length 
 check('READMEها همان نسخه را دارند',
   readFileSync(REPO + '/README.md', 'utf8').includes(ver) && readFileSync(REPO + '/README.fa.md', 'utf8').includes(ver));
 const cache = (sw.match(/CACHE = '([^']+)'/) || [])[1];
-check('نامِ کشِ سرویس‌ورکر v… است', /^capital-app-v\d+$/.test(cache || ''), cache);
+check('نامِ کشِ سرویس‌ورکر v… است', /^capital-app-v\d+\.\d+\.\d+$/.test(cache || ''), cache);
 check('هر فایلِ js در پیش‌کشِ سرویس‌ورکر هست',
   readdirSync(REPO + '/js').filter((f) => f.endsWith('.js')).every((f) => sw.includes("'./js/" + f + "'")),
   readdirSync(REPO + '/js').filter((f) => f.endsWith('.js') && !sw.includes("'./js/" + f + "'")).join(','));
 check('نقطهٔ ورودِ برنامه در index.html هست', /src="js\/boot\.js\?v=/.test(idx));
 check('boot.js اول زبان را می‌آورد بعد برنامه را', /initI18n/.test(readFileSync(REPO + '/js/boot.js', 'utf8')) && /import\('\.\/app\.js'\)/.test(readFileSync(REPO + '/js/boot.js', 'utf8')));
+
+// ── نصبِ سرویس‌ورکر نباید اتمیک باشد ────────────────────────────────────
+// «addAll» با یک درخواستِ ناموفق (شبکهٔ ضعیفِ موبایل) کلِ نصب را رد
+// می‌کند و سرویس‌ورکرِ قدیمی برای همیشه روی گوشی می‌ماند ⇒ نسخهٔ
+// جدید هرگز نمی‌رسد. پس باید «allSettled» باشد.
+check('نصبِ سرویس‌ورکر اتمیک نیست (allSettled)', /allSettled/.test(sw) && !/\.addAll\(/.test(sw));
+check('و skipWaiting دارد', /skipWaiting/.test(sw));
+
+// ── نسخه باید در همهٔ جاها یکی باشد ────────────────────────────────────
+const swCacheVer = (cache.match(/v([\d.]+)$/) || [])[1];
+check('شمارهٔ کشِ سرویس‌ورکر هم همان نسخه است', swCacheVer === ver, cache + ' vs ' + ver);
+
+// ── برنامه باید بتواند نسخهٔ دوردست را تشخیص دهد ───────────────────────
+const appJs = readFileSync(REPO + '/js/app.js', 'utf8');
+check('برنامه نسخهٔ دوردست را می‌خواند', /remoteVersion/.test(appJs));
+check('و اگر فرق کند «آماده» را اعلام می‌کند', /rv !== APP_VERSION/.test(appJs));
 
 R.done(app.problems);
