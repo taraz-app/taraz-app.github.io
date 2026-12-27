@@ -5,14 +5,12 @@
 // است. یعنی وقتی طرفِ دوم می‌خواهد دفترِ مشترکِ ساخته‌شدهٔ طرفِ اول را
 // بپذیرد، تا وقتی فایل را با توکنِ خودش به اپ ندهد، اصلاً دیده نمی‌شود.
 //
-// سه راه برای «دادنِ دسترسی» وجود دارد:
-//   ۱) Google Picker  (این ماژول) — کاربر خودش فایل را انتخاب می‌کند.
-//   ۲) «باز کردن با»  — کاربر از برنامهٔ Drive فایل را با این اپ باز می‌کند؛
-//      Drive شناسهٔ فایل را در `?state=` می‌گذارد (نگاه کن به `pendingFileId`).
-//   ۳) پیدا کردنِ خودکار با نام — فقط وقتی فایل قبلاً به اپ داده شده باشد.
+// یک راه برای «دادنِ دسترسی» هست:
+//   Google Picker (این ماژول) — کاربر خودش فایل را انتخاب می‌کند.
 //
-// نکته: دادنِ دسترسی با ایمیل (permission) به‌تنهایی کافی نیست؛ recipient
-// باید فایل را با توکنِ خودش به اپ هم بدهد.
+// نکتهٔ مهم: دادنِ دسترسی با ایمیل (permission) به‌تنهایی کافی نیست؛
+// گیرنده باید فایل را با توکنِ خودش به اپ هم بدهد. ضمناً توکن باید از
+// همان حسابی باشد که فایل برایش به اشتراک گذاشته شده — وگرنه ۴۰۳ می‌گیری.
 
 const PICKER_SRC = 'https://apis.google.com/js/api.js';
 
@@ -108,61 +106,4 @@ export function pickSharedFile({ token, apiKey, appId, title } = {}) {
         }
       })
   );
-}
-
-// ─── مسیرِ «باز کردن با» ─────────────────────────────────────────────────
-// وقتی کاربر فایلِ مشترک را از Drive با این اپ باز می‌کند، Drive یک پارامترِ
-// `state` می‌فرستد. قالبش JSON و رمزگذاری‌شده است:
-//   {"ids":["FILE_ID"],"action":"open","userId":"123","resourceKeys":{…}}
-// (برای فایل‌های گوگل به‌جای `ids`، کلیدِ `exportIds` می‌آید.)
-// پس نمی‌شود `state` را مستقیم به‌عنوان شناسهٔ فایل خواند.
-let pendingFileId = '';
-export function readPendingFileId() {
-  const id = pendingFileId;
-  pendingFileId = '';
-  return id;
-}
-
-// بیرون‌کشیدنِ شناسهٔ فایل از پارامترِ `state` (JSON یا شناسهٔ خام)
-export function parseStateFileId(state) {
-  const raw = String(state || '').trim();
-  if (!raw) return '';
-  // حالتِ اول: JSON
-  try {
-    const o = JSON.parse(raw);
-    if (o && typeof o === 'object') {
-      const ids = o.ids || o.exportIds || o.id || o.fileId;
-      if (Array.isArray(ids) && ids.length) return String(ids[0] || '');
-      if (typeof ids === 'string' && ids) return ids.split(',')[0];
-    }
-  } catch (e) {}
-  // حالتِ دوم: شناسهٔ خام (حالتِ دستی/آزمایشی)
-  if (/^[A-Za-z0-9_-]{5,}$/.test(raw)) return raw;
-  return '';
-}
-
-export function consumeFileIdFromUrl() {
-  if (typeof window === 'undefined' || !window.location) return '';
-  let sp = null;
-  try {
-    sp = new URLSearchParams(window.location.search);
-  } catch (e) {
-    return '';
-  }
-  const id = parseStateFileId(sp.get('state')) || parseStateFileId(sp.get('fileId'));
-  if (!id) return '';
-  // URL را پاک می‌کنیم تا بارِ بعدی دوباره پردازش نشود
-  try {
-    const q = new URLSearchParams(window.location.search);
-    q.delete('state');
-    q.delete('fileId');
-    const rest = q.toString();
-    window.history.replaceState(
-      null,
-      '',
-      window.location.pathname + (rest ? '?' + rest : '') + window.location.hash
-    );
-  } catch (e) {}
-  pendingFileId = id;
-  return id;
 }

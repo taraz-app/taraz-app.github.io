@@ -228,6 +228,19 @@ const $ = app.$;
   panel.openSharedAdopt();
   check('پنلِ پذیرفتن باز شد', app.sheetHtml().includes('پذیرفتنِ دفترِ مشترک'));
   check('و فیلدِ رمز دارد', app.sheetHtml().includes('id="shAdoptPass"'));
+  check('و جایِ نمایشِ حساب هست', app.sheetHtml().includes('id="shAdoptAccount"'));
+
+  // حسابِ فعال باید در پنل دیده شود (ریشهٔ خطای ۴۰۳)
+  const utils = await app.mod('js/utils.js');
+  utils.store.set('g_user', JSON.stringify({ name: 'Test', email: 'me@example.com' }));
+  panel.openSharedAdopt();
+  await app.wait(140);
+  const acctHtml = app.sheetHtml();
+  check('حسابِ فعال در پنل نشان داده می‌شود',
+    acctHtml.includes('me@example.com'), acctHtml.slice(0, 300));
+  check('و دکمهٔ «تغییرِ حساب» هست',
+    acctHtml.includes('sharedAdoptSwitchAccount'), acctHtml.slice(0, 300));
+  utils.store.set('g_user', '');
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -260,23 +273,9 @@ const $ = app.$;
     check('خواندنِ پارامترها کار کرد', false, String(e));
   }
 
-  // «باز کردن با» ⇒ شناسه در pending می‌نشیند و یک‌بار مصرف می‌شود
-  // (تابع به window دسترسی دارد ⇒ با یک موقتِ کوچک تست می‌کنیم)
-  const savedHref = w.location.href;
-  try {
-    w.history.replaceState(null, '', '/?state=PICKED_X');
-    const id = picker.consumeFileIdFromUrl();
-    check('شناسهٔ فایل از URL خوانده شد', id === 'PICKED_X', String(id));
-    check('و pending شد', picker.readPendingFileId() === 'PICKED_X');
-    check('و یک‌بار مصرف می‌شود', picker.readPendingFileId() === '');
-    check('و از URL پاک شد', !String(w.location.search).includes('state='), w.location.search);
-  } catch (e) {
-    check('مسیرِ «باز کردن با» کار کرد', false, String(e));
-  } finally {
-    try {
-      w.history.replaceState(null, '', savedHref);
-    } catch (e) {}
-  }
+  // مسیرِ «باز کردن با» حذف شده ⇒ نباید دیگر چیزی از URL بخواند
+  check('مسیرِ «باز کردن با» حذف شده است', typeof picker.consumeFileIdFromUrl === 'undefined');
+  check('و pendingFileId هم دیگر نیست', typeof picker.readPendingFileId === 'undefined');
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -305,43 +304,6 @@ const $ = app.$;
     }
   }
   check('همهٔ دکمه‌ها تابعِ معتبر دارند', missing.length === 0, missing.join(' | '));
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// ۱۲) قالبِ واقعیِ پارامترِ `state` از Drive
-// ─────────────────────────────────────────────────────────────────────────
-{
-  const picker = await app.mod('js/sharedpicker.js');
-
-  // Drive پارامتر را به‌صورت JSON و رمزگذاری‌شده می‌فرستد
-  const st = JSON.stringify({
-    ids: ['FILE_FROM_IDS'],
-    resourceKeys: { FILE_FROM_IDS: 'rk' },
-    action: 'open',
-    userId: '103354693083460731603',
-  });
-  check('state از نوع JSON ⇒ شناسه از `ids` درمی‌آید',
-    picker.parseStateFileId(st) === 'FILE_FROM_IDS', picker.parseStateFileId(st));
-
-  // برای فایل‌های گوگل، کلید `exportIds` است
-  const st2 = JSON.stringify({ exportIds: ['FILE_FROM_EXPORT'], action: 'export' });
-  check('و برای فایل‌های گوگل از `exportIds`',
-    picker.parseStateFileId(st2) === 'FILE_FROM_EXPORT', picker.parseStateFileId(st2));
-
-  // اگر چند فایل باشد، اولی
-  const st3 = JSON.stringify({ ids: ['A', 'B'], action: 'open' });
-  check('اگر چند فایل باشد، اولی برداشته می‌شود', picker.parseStateFileId(st3) === 'A');
-
-  // شناسهٔ خام هم پذیرفته می‌شود (حالتِ دستی)
-  check('شناسهٔ خام هم کار می‌کند', picker.parseStateFileId('RAW_FILE_ID_123') === 'RAW_FILE_ID_123');
-
-  // و رشتهٔ بی‌معنی ⇒ خالی
-  check('رشتهٔ بی‌معنی ⇒ خالی', picker.parseStateFileId('!!!') === '');
-
-  // و URL-encoded JSON هم باید کار کند (چیزی که Drive واقعاً می‌فرستد)
-  const enc = encodeURIComponent(st);
-  check('و JSONِ رمزگذاری‌شده هم کار می‌کند',
-    picker.parseStateFileId(decodeURIComponent(enc)) === 'FILE_FROM_IDS');
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -469,23 +431,35 @@ const $ = app.$;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// ۱۷) مسیرِ دوم: «باز کردن با» (بدونِ Picker)
+// ۱۷) ریشهٔ خطای ۴۰۳: ناهماهنگیِ حساب ⇒ نمایشِ حساب + تغییرِ حساب
 // ─────────────────────────────────────────────────────────────────────────
 {
   const fs = await import('node:fs');
   const syncSrc = fs.readFileSync(app.REPO + '/js/sync.js', 'utf8');
-  check('scopeِ drive.install تعریف شده', /drive\.install/.test(syncSrc));
-  check('و درخواستش جداست (requestDriveInstall)', /export function requestDriveInstall/.test(syncSrc));
-  check('و scopeِ اصلیِ ورود دست‌نخورده است',
-    /const DRIVE_SCOPE = 'https:\/\/www\.googleapis\.com\/auth\/drive\.file'/.test(syncSrc));
 
+  // «باز کردن با» باید کامل حذف شده باشد
+  check('scopeِ drive.install دیگر جایی نیست', !/drive\.install/.test(syncSrc));
+  check('و تابعِ requestDriveInstall حذف شده', !/requestDriveInstall/.test(syncSrc));
+  const workerSrc = fs.readFileSync(app.REPO + '/worker/taraz-sync.js', 'utf8');
+  check('و مسیرِ /install از Worker حذف شده', !/\/install/.test(workerSrc));
+  const pickerSrc = fs.readFileSync(app.REPO + '/js/sharedpicker.js', 'utf8');
+  check('و گیرندهٔ «باز کردن با» از Picker حذف شده',
+    !/parseStateFileId/.test(pickerSrc) && !/consumeFileIdFromUrl/.test(pickerSrc));
+
+  // حسابِ فعال قابل‌گزارش است
+  check('currentAccountEmail وجود دارد', /export function currentAccountEmail/.test(syncSrc));
+  check('و switchGoogleAccount هم', /export function switchGoogleAccount/.test(syncSrc));
+  // تغییرِ حساب نباید login_hint بدهد (وگرنه گوگل همان حساب را دوباره
+  // نشان می‌دهد و کاربر نمی‌تواند عوض کند)
+  check('تغییرِ حساب، login_hint نمی‌فرستد', /pick=1/.test(syncSrc));
+  check('و Worker هم pick را می‌شناسد', /pick/.test(workerSrc) && /select_account/.test(workerSrc));
+
+  // پنلِ پذیرفتن باید حساب را نشان دهد
   const panelSrc = fs.readFileSync(app.REPO + '/js/sharedpanel.js', 'utf8');
-  check('پنل دکمهٔ «فعال‌کردنِ باز کردن با» دارد', /sharedAdoptOpenWith/.test(panelSrc));
-
-  // وقتی برنامه با «باز کردن با» باز می‌شود، پنجرهٔ پذیرفتن خودکار باز شود
-  const appSrc = fs.readFileSync(app.REPO + '/js/app.js', 'utf8');
-  check('با «باز کردن با»، پنجرهٔ پذیرفتن خودکار باز می‌شود',
-    /consumeFileIdFromUrl\(\)/.test(appSrc) && /openSharedAdopt\(\)/.test(appSrc));
+  check('پنلِ پذیرفتن، حسابِ فعال را نشان می‌دهد', /currentAccountEmail/.test(panelSrc));
+  check('و دکمهٔ «تغییرِ حساب» دارد', /sharedAdoptSwitchAccount/.test(panelSrc));
+  // پیامِ ۴۰۳ باید ایمیلِ حساب را داخلش بیاورد
+  check('و پیامِ ۴۰۳ ایمیلِ حساب را می‌گوید', /403/.test(panelSrc) && /currentAccountEmail\(\)/.test(panelSrc));
 }
 
 R.done(app.problems);

@@ -63,22 +63,25 @@ function appAllowed(app, env) {
 }
 
 // ── شروع: هدایت به گوگل ──
+// pick=1 ⇒ گوگل فهرستِ حساب‌ها را نشان می‌دهد (تغییرِ حساب)
 async function start(url, env) {
   const app = url.searchParams.get('app') || '';
   if (!appAllowed(app, env)) return new Response('bad app', { status: 400 });
   const cn = (url.searchParams.get('n') || '').slice(0, 64); // nonce کلاینت برای جلوگیری از login-CSRF
   const state = await seal(env, JSON.stringify({ app, cn, t: Date.now() }));
+  const pick = url.searchParams.get('pick') === '1';
   const p = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
     redirect_uri: url.origin + '/callback',
     response_type: 'code',
     scope: SCOPE,
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: pick ? 'consent select_account' : 'consent',
     include_granted_scopes: 'true',
     state,
   });
-  const hint = url.searchParams.get('login_hint');
+  // با pick، عمداً login_hint نمی‌دهیم تا کاربر بتواند حسابِ دیگری را انتخاب کند
+  const hint = pick ? '' : url.searchParams.get('login_hint');
   if (hint) p.set('login_hint', hint);
   return Response.redirect('https://accounts.google.com/o/oauth2/v2/auth?' + p.toString(), 302);
 }

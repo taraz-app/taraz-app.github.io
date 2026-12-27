@@ -58,8 +58,9 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 ### Shared book (multi-device)
 - **"Shared part only"**: only accounts with `scope==='shared'`, shared transactions, shared plans and members sync between devices. Personal notes and each person's private data **never** enter the shared file (field whitelist in `js/sharedmodel.js`).
 - **Serverless**: the shared file (`capital-shared-v1.json`) stays in the Drive of whoever created it; every polling cycle reads and writes it. Encryption: a random data key wrapped with PBKDF2 from the "shared passphrase"; the passphrase itself is encrypted inside the envelope under that key so it can be shown to the other side again after unlocking.
-- **Flow**: the first side creates the shared book and picks a shared passphrase ⇒ the file is shared with the other person's email ⇒ the passphrase is sent to them ⇒ they grant the file to the app once (Google Picker or "Open with") and enter the passphrase.
-- **`drive.file` caveat**: email permission alone is not enough — the recipient must grant the file to the app **once** with their own token (Google Picker or "Open with"). Enabling the Picker needs one Browser API key.
+- **Flow**: the first side creates the shared book and picks a shared passphrase ⇒ the file is shared with the other person's email ⇒ the passphrase is sent to them ⇒ they grant the file to the app once (Google Picker) and enter the passphrase.
+- **`drive.file` caveat**: email permission alone is not enough — the recipient must grant the file to the app **once** with their own token (Google Picker). Enabling the Picker needs one Browser API key.
+- **Account mismatch ⇒ 403**: the Picker and the Drive API both run with the app's OAuth token, but the Picker page itself runs under the *browser's* Google session. If Chrome is signed in as account A while the app is signed in as account B, picking the shared file fails with `403 — That's an error…`. The adopt panel now shows the app's Google account and offers a **Switch account** button (which sends `pick=1`, so Google shows the account chooser). Fix = sign Chrome in as the same account, or switch the app's account to the one the file was shared with.
 
 #### Picker setup (one-time, by the project owner)
 1. Open the `802769209005` project in the [Google Cloud Console](https://console.cloud.google.com/).
@@ -73,10 +74,6 @@ It is designed around the **envelope (“pocket”) method** — every month’s
    - API restrictions: **Google Picker API** + **Google Drive API**
 4. Put the key in `GOOGLE_PICKER_API_KEY` in `js/sync.js`.
 5. Bump the version in `js/utils.js`, `index.html` (`?v=`), both READMEs and `sw.js` (`CACHE`), then deploy.
-
-#### Alternative: "Open with" (no API key, but two console settings)
-1. Add the `https://www.googleapis.com/auth/drive.install` scope to the consent screen and to `worker/taraz-sync.js` (and redeploy the worker).
-2. **Google Drive API → Drive UI integration**: set `Open URL` to `https://taraz-app.github.io/` and `Default MIME types` to `application/json`.
 
 ### Assets
 - **Accounts**: bank cards, cash, crypto, online wallets, grouped by institution; multi‑currency with per‑currency rates; opening balance; last‑4 digits. Each account is personal or shared with the family.
@@ -160,7 +157,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.62.0` (root) / `2.62.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.63.0` (root) / `2.63.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

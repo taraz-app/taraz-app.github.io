@@ -24,12 +24,13 @@ import {
   sharedDriveTransport,
   currentAccessToken,
   freshAccessToken,
-  requestDriveInstall,
+  currentAccountEmail,
+  switchGoogleAccount,
   GOOGLE_PICKER_API_KEY,
   GOOGLE_PROJECT_NUMBER,
   shareDriveFileWithEmail,
 } from './sync.js';
-import { pickSharedFile, readPendingFileId } from './sharedpicker.js';
+import { pickSharedFile } from './sharedpicker.js';
 
 // ─── وضعیتِ UI ────────────────────────────────────────────────────────────
 let busy = false;
@@ -189,14 +190,46 @@ export function openSharedAdopt() {
     '<div class="hint" id="shAdoptErr" style="display:none;color:#fb7185"></div>' +
     '<button class="btn primary block" style="margin-top:12px" onclick="sharedAdoptDo()">' + esc(tr('پذیرفتن')) + '</button>' +
     '<button class="btn block" style="margin-top:8px" onclick="sharedAdoptPick()">' + esc(tr('انتخابِ فایل از درایو')) + '</button>' +
-    '<button class="btn block" style="margin-top:8px" onclick="sharedAdoptOpenWith()">' + esc(tr('فعال‌کردنِ «باز کردن با»')) + '</button>' +
-    '<div class="hint" id="shOpenWithHint" style="display:none;margin-top:8px"></div>' +
-    '<div class="hint" style="margin-top:8px">' + esc(tr('با scopeِ «drive.file» باید فایل را یک‌بار به این اپ بدهی: یا همین‌جا انتخابش کن، یا از برنامهٔ درایو با «باز کردن با» این اپ بازش کن.')) + '</div>'
+    '<div class="hint" id="shAdoptAccount" style="margin-top:8px"></div>' +
+    '<div class="hint" style="margin-top:8px">' + esc(tr('با scopeِ «drive.file» باید فایل را یک‌بار به این اپ بدهی: همین‌جا انتخابش کن. فایل باید در «اشتراک‌شده با من» در درایوی تو باشد.')) + '</div>'
   );
   setTimeout(() => {
     const i = document.getElementById('shAdoptPass');
     if (i) i.focus();
+    showAdoptAccount();
   }, 80);
+}
+
+// ─── حسابِ فعال (ریشهٔ خطای ۴۰۳) ────────────────────────────────────────
+// خیلی وقت‌ها ۴۰۳ به این دلیل است که مرورگر با یک حسابِ گوگل لاگین است ولی
+// برنامه با حسابِ دیگری. اینجا حسابِ واقعیِ برنامه را نشان می‌دهیم تا
+// کاربر بتواند همان را با حسابِ درایو تطبیق دهد یا عوضش کند.
+function showAdoptAccount() {
+  const box = document.getElementById('shAdoptAccount');
+  if (!box) return;
+  const email = currentAccountEmail();
+  if (!email) {
+    box.innerHTML =
+      '<span style="color:#fb7185">' +
+      esc(tr('هشدار: برنامه به حسابِ گوگل وصل نیست. قبل از انتخابِ فایل، یک‌بار وارد شو.')) +
+      '</span>';
+    return;
+  }
+  box.innerHTML =
+    esc(tr('حسابِ گوگلِ این برنامه: {e}', { e: email })) +
+    ' <a href="#" onclick="sharedAdoptSwitchAccount();return false;" style="color:#60a5fa">' +
+    esc(tr('تغییرِ حساب')) +
+    '</a>' +
+    '<br>' +
+    esc(tr('همین حساب باید در کروم هم وارد باشد و فایل باید به همین حساب به اشتراک گذاشته شده باشد.'));
+}
+
+export function sharedAdoptSwitchAccount() {
+  try {
+    switchGoogleAccount();
+  } catch (e) {
+    toast(tr('تغییرِ حساب انجام نشد'));
+  }
 }
 
 export async function sharedAdoptDo() {
@@ -215,7 +248,7 @@ export async function sharedAdoptDo() {
   try {
     const transport = sharedDriveTransport();
     // اگر فایل از قبل انتخاب/باز شده، همان را می‌گیریم؛ وگرنه در درایو می‌گردیم
-    let fileId = readPendingFileId() || window.__sharedPickedFileId || '';
+    let fileId = window.__sharedPickedFileId || '';
     window.__sharedPickedFileId = '';
     if (!fileId) fileId = await transport.find();
     if (!fileId) return fail(tr('فایلِ مشترک در درایو پیدا نشد'));
@@ -228,8 +261,11 @@ export async function sharedAdoptDo() {
     } catch (e) {
       const msg = String((e && e.message) || e);
       if (/403/.test(msg)) {
+        const who = currentAccountEmail();
         return fail(
-          tr('دسترسی به فایل داده نشد (۴۰۳). مطمئن شو با همان حسابی وارد شده‌ای که فایل به آن به اشتراک گذاشته شده و فایل در «اشتراک‌شده با من» در درایوی تو هست.')
+          who
+            ? tr('دسترسی به فایل داده نشد (۴۰۳). فایل باید به همین حساب به اشتراک گذاشته شده باشد: {e}. اگر فایل برای حسابِ دیگری است، «تغییرِ حساب» را بزن.', { e: who })
+            : tr('دسترسی به فایل داده نشد (۴۰۳). مطمئن شو با همان حسابی وارد شده‌ای که فایل به آن به اشتراک گذاشته شده و فایل در «اشتراک‌شده با من» در درایوی تو هست.')
         );
       }
       if (/401/.test(msg)) {
@@ -244,41 +280,6 @@ export async function sharedAdoptDo() {
     openSharedPanel();
   } catch (e) {
     fail(tr('پذیرفتن انجام نشد: {e}', { e: String((e && e.message) || e) }));
-  } finally {
-    busy = false;
-  }
-}
-
-// ─── «باز کردن با» (مسیرِ دوم، مستقل از Picker) ─────────────────────────
-// با این دکمه، scopeِ drive.install گرفته می‌شود ⇒ اپ در منوی «باز کردن
-// با»ِ درایو ظاهر می‌شود و طرفِ دیگر می‌تواند فایلِ مشترک را مستقیم از
-// درایو با این اپ باز کند (و همان لحظه دسترسی هم ساخته می‌شود).
-export async function sharedAdoptOpenWith() {
-  if (busy) return;
-  const hint = document.getElementById('shOpenWithHint');
-  const show = (txt, ok) => {
-    if (!hint) return;
-    hint.style.display = '';
-    hint.textContent = txt;
-    hint.style.color = ok ? '#34d399' : '#fb7185';
-  };
-  busy = true;
-  try {
-    const res = await requestDriveInstall();
-    if (res.ok) {
-      show(
-        tr('انجام شد. حالا فایلِ مشترک را از برنامهٔ درایو باز کن و از منوی «باز کردن با» همین اپ را انتخاب کن — برنامه خودش باز می‌شود و فایل آماده است.'),
-        true
-      );
-      toast(tr('«باز کردن با» فعال شد') + ' ✓');
-    } else {
-      show(
-        tr('نشد: {e}. اگر scopeِ drive.install در صفحهٔ رضایتِ کنسولِ گوگل تعریف نشده باشد، باید آن را اضافه کنی.', { e: res.reason || '?' }),
-        false
-      );
-    }
-  } catch (e) {
-    show(tr('نشد: {e}', { e: String((e && e.message) || e) }), false);
   } finally {
     busy = false;
   }
@@ -303,12 +304,9 @@ export async function sharedAdoptPick() {
   if (!token) return fail(tr('اول با حسابِ گوگل وارد شو'));
   if (!GOOGLE_PICKER_API_KEY) {
     // این تنها چیزی است که «انتخاب از درایو» را نیاز دارد: یک «کلید API»
-    // از نوع Browser در کنسولِ گوگل. تا وقتی این کلید در `js/sync.js`
-    // (متغیرِ GOOGLE_PICKER_API_KEY) نوشته نشده، راهِ دوم («باز کردن با»)
-    // هم به پیکربندیِ کنسول نیاز دارد.
-    return fail(
-      tr('انتخاب از درایو هنوز فعال نیست: کلیدِ API لازم است. به‌جایش فایلِ مشترک را از برنامهٔ درایو با «باز کردن با» این اپ باز کن.')
-    );
+    // از نوع Browser در کنسولِ گوگل (متغیرِ GOOGLE_PICKER_API_KEY در
+    // `js/sync.js`).
+    return fail(tr('انتخاب از درایو هنوز فعال نیست: کلیدِ API لازم است.'));
   }
   busy = true;
   try {
@@ -377,7 +375,7 @@ export function openSharedInvite() {
     '<div class="hint" id="shInviteErr" style="display:none;color:#fb7185"></div>' +
     '<div class="hint" id="shInviteOk" style="display:none;color:#34d399"></div>' +
     '<button class="btn primary block" style="margin-top:12px" onclick="sharedInviteDo()">' + esc(tr('اشتراک‌گذاری')) + '</button>' +
-    '<div class="hint" style="margin-top:10px">' + esc(tr('نکته: با scopeِ «drive.file»، ایمیل به‌تنهایی کافی نیست. طرفِ دیگر باید فایل را یک‌بار با «انتخاب از درایو» یا «باز کردن با» به این اپ هم بدهد.')) + '</div>'
+    '<div class="hint" style="margin-top:10px">' + esc(tr('نکته: با scopeِ «drive.file»، ایمیل به‌تنهایی کافی نیست. طرفِ دیگر باید فایل را یک‌بار با «انتخاب از درایو» به این اپ هم بدهد.')) + '</div>'
   );
 }
 
@@ -590,7 +588,7 @@ if (typeof window !== 'undefined') {
   window.openSharedAdopt = openSharedAdopt;
   window.sharedAdoptDo = sharedAdoptDo;
   window.sharedAdoptPick = sharedAdoptPick;
-  window.sharedAdoptOpenWith = sharedAdoptOpenWith;
+  window.sharedAdoptSwitchAccount = sharedAdoptSwitchAccount;
   window.sharedUnlockDo = sharedUnlockDo;
   window.openSharedPass = openSharedPass;
   window.sharedCopyPass = sharedCopyPass;

@@ -21,10 +21,6 @@ export const GOOGLE_PROJECT_NUMBER = '802769209005';
 // و https://docs.google.com/* ؛ API = Picker + Drive.
 export const GOOGLE_PICKER_API_KEY = 'AIzaSyB2vcvobT3JWeDSx9RxFxhC1NMB6DxBpf8';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-// scopeِ «باز کردن با»: بدونِ این، اپ در منوی «باز کردن با»ِ درایو ظاهر
-// نمی‌شود. عمداً جدا از مسیرِ ورودِ اصلی است تا اگر در صفحهٔ رضایت نبود،
-// فقط همین قابلیت از کار بیفتد و بقیهٔ برنامه سالم بماند.
-const DRIVE_INSTALL_SCOPE = 'https://www.googleapis.com/auth/drive.install';
 const DRIVE_FILENAME = 'capital-app-data.json';
 const DRIVE_FILE_KEY = 'capital_app_drive_file_id';
 const TOKEN_KEY = 'capital_app_g_token';
@@ -142,38 +138,50 @@ export function currentAccessToken() {
   return tokenAlive() ? gToken.token : '';
 }
 
-// درخواستِ scopeِ «drive.install» جداگانه ⇒ اپ در «باز کردن با»ِ درایو
-// ظاهر می‌شود. این مسیر عمداً از مسیرِ ورودِ اصلی جداست: اگر scope در
-// صفحهٔ رضایت تعریف نشده باشد، فقط همین دکمه خطا می‌دهد.
-export function requestDriveInstall() {
-  return new Promise(function (res) {
-    if (typeof window === 'undefined' || !window.google || !window.google.accounts) {
-      return res({ ok: false, reason: 'no-gis' });
+// تغییرِ حسابِ گوگل: عمداً login_hint نمی‌دهیم تا گوگل فهرستِ حساب‌ها را
+// نشان بدهد. این همان چیزی است که مشکلِ «حسابِ ناهماهنگ» را حل می‌کند:
+// کروم با یک حساب auto-sign-in می‌شد ولی برنامه با حسابِ دیگری لاگین بود.
+export function switchGoogleAccount() {
+  const app = location.origin;
+  let n = '';
+  try {
+    const a = crypto.getRandomValues(new Uint8Array(12));
+    n = Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+    store.set(NONCE_KEY, n + ':' + Date.now());
+  } catch (e) {}
+  const go = function (route) {
+    if (!route) {
+      toast(tr('ورود انجام نشد.') + ' ' + tokenErrorHint());
+      return;
     }
-    try {
-      const client = window.google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID,
-        scope: DRIVE_SCOPE + ' ' + DRIVE_INSTALL_SCOPE,
-        callback: function (resp) {
-          if (resp && resp.access_token) {
-            rememberToken({
-              token: resp.access_token,
-              exp: Date.now() + (resp.expires_in || 3600) * 1000,
-            });
-            res({ ok: true });
-          } else {
-            res({ ok: false, reason: (resp && resp.error) || 'denied' });
-          }
-        },
-        error_callback: function (err) {
-          res({ ok: false, reason: (err && err.type) || 'popup' });
-        },
-      });
-      client.requestAccessToken({ prompt: 'consent' });
-    } catch (e) {
-      res({ ok: false, reason: 'exception' });
+    const u = route.base + route.p.start + '?app=' + encodeURIComponent(app) + '&n=' + n + '&pick=1';
+    location.href = u;
+  };
+  // فقط Worker مسیرِ pick=1 را می‌شناسد ⇒ اول سراغش می‌رویم، بعد بقیه.
+  const cf = SYNC_ROUTES[0];
+  fetchTimeout(cf.base + cf.p.ping, { cache: 'no-store' }, 4500)
+    .then(function (resp) {
+      if (resp && resp.ok) go(cf);
+      else pickSyncRoute(go);
+    })
+    .catch(function () {
+      pickSyncRoute(go);
+    });
+}
+
+// ایمیلِ حسابِ گوگلی که همین حالا به درایو وصل است (برای تشخیصِ ناهماهنگی)
+export function currentAccountEmail() {
+  try {
+    if (gUser && gUser.email) return gUser.email;
+  } catch (e) {}
+  try {
+    const raw = store.get('g_user');
+    if (raw) {
+      const u = JSON.parse(raw);
+      if (u && u.email) return u.email;
     }
-  });
+  } catch (e) {}
+  return '';
 }
 
 // یک توکنِ تازه می‌خواهد، حتی اگر توکنِ فعلی هنوز زنده باشد.
@@ -958,7 +966,7 @@ export function sharedDriveTransport() {
 // اشتراکِ فایلِ مشترک با ایمیلِ طرفِ دوم (نقشِ writer) و فرستادنِ نوتیفیکشن.
 //
 // نکتهٔ ۱: با scopeِ `drive.file`، این کار به‌تنهایی کافی نیست؛ طرفِ دوم
-// باید همان فایل را با توکنِ خودش به اپ هم بدهد (Picker یا «باز کردن با»).
+// باید همان فایل را با توکنِ خودش به اپ هم بدهد (Google Picker).
 //
 // نکتهٔ ۲: `sendNotificationEmail=true` باعث می‌شود گوگل خودش ایمیلِ
 // «این فایل با تو به اشتراک گذاشته شد» را بفرستد.
@@ -969,7 +977,7 @@ export function sharedDriveTransport() {
 // پس پیامِ کامل (که باید «رمزِ مشترک» را هم داشته باشد) از راهِ ایمیلِ
 // خودِ کاربر فرستاده می‌شود (mailto).
 // نکتهٔ مهم: با scopeِ `drive.file`، این کار به‌تنهایی کافی نیست؛ طرفِ دوم
-// باید همان فایل را با توکنِ خودش به اپ بدهد (Picker یا «باز کردن با»).
+// باید همان فایل را با توکنِ خودش به اپ بدهد (Google Picker).
 export function shareDriveFileWithEmail(fileId, email) {
   return driveFetch(
     'https://www.googleapis.com/drive/v3/files/' +
