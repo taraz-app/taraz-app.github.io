@@ -63,9 +63,16 @@ It is designed around the **envelope (“pocket”) method** — every month’s
 
 #### Picker setup (one-time, by the project owner)
 1. Open the `802769209005` project in the [Google Cloud Console](https://console.cloud.google.com/).
-2. **APIs & Services → Credentials → Create credentials → API key** ⇒ type **Browser** ⇒ restricted to `https://taraz-app.github.io/*`.
-3. Put the key in `GOOGLE_PICKER_API_KEY` in `js/sync.js`.
-4. Bump the version in `js/utils.js`, `index.html` (`?v=`), both READMEs and `sw.js` (`CACHE`), then deploy.
+2. Enable the **Google Picker API** — direct link:
+   `https://console.cloud.google.com/apis/library/picker.googleapis.com?project=802769209005`
+   (in the API library, search for "Picker", not "Drive"; in the new console it sits under **Google Workspace**.)
+3. **APIs & Services → Credentials → Create credentials → API key**:
+   - Application restrictions: **Browser**
+   - HTTP referrers: `https://taraz-app.github.io/*` **and `https://docs.google.com/*`**
+     (the second one is essential: the Picker renders in an iframe on docs.google.com, and without it you get "API developer key is invalid")
+   - API restrictions: **Google Picker API** + **Google Drive API**
+4. Put the key in `GOOGLE_PICKER_API_KEY` in `js/sync.js`.
+5. Bump the version in `js/utils.js`, `index.html` (`?v=`), both READMEs and `sw.js` (`CACHE`), then deploy.
 
 #### Alternative: "Open with" (no API key, but two console settings)
 1. Add the `https://www.googleapis.com/auth/drive.install` scope to the consent screen and to `worker/taraz-sync.js` (and redeploy the worker).
@@ -153,7 +160,7 @@ All amounts are stored in the account’s own currency; the base currency is use
 
 ## Version
 
-Current: `2.57.0` (root) / `2.57.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
+Current: `2.58.0` (root) / `2.58.0-test` (test build). The version string is in `js/utils.js` (`APP_VERSION`) and shown in Settings → About.
 
 ## License
 

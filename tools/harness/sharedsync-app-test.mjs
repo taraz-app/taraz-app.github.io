@@ -396,4 +396,19 @@ const $ = app.$;
   check('مسیرِ جایگزین هم کار می‌کند', app.toasts().some((t) => t.includes('لینک')), app.toasts().join('|'));
 }
 
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۴) ساختارِ Picker (setOrigin و setAppId)
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(app.REPO + '/js/sharedpicker.js', 'utf8');
+  // با کلیدِ محدودشده به referrer، Picker بدونِ setOrigin خطای
+  // «API developer key is invalid» می‌دهد.
+  check('PickerBuilder، setOrigin را دارد', /setOrigin\s*\(/.test(src), src.slice(0, 120));
+  check('و مقدارش originِ فعلی است', /setOrigin\(window\.location\.origin\)/.test(src));
+  check('و setAppId را دارد (لازم برای drive.file)', /setAppId/.test(src));
+  check('و setDeveloperKey را دارد', /setDeveloperKey/.test(src));
+  check('و setOAuthToken را دارد', /setOAuthToken/.test(src));
+}
+
 R.done(app.problems);

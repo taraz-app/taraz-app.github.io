@@ -61,9 +61,17 @@
 
 #### راه‌اندازیِ Picker (یک‌بار، توسطِ صاحبِ پروژه)
 1. در [Google Cloud Console](https://console.cloud.google.com/) پروژهٔ `802769209005` را باز کن.
-2. **APIs & Services → Credentials → Create credentials → API key** ⇒ نوع **Browser** ⇒ محدود به `https://taraz-app.github.io/*`.
-3. کلید را در `js/sync.js` داخلِ `GOOGLE_PICKER_API_KEY` بگذار.
-4. `js/utils.js` (نسخه)، `index.html` (`?v=`)، `README`ها و `sw.js` (`CACHE`) را با هم بالا ببر و deploy کن.
+2. **Google Picker API** را روشن کن — مستقیم با این لینک:
+   `https://console.cloud.google.com/apis/library/picker.googleapis.com?project=802769209005`
+   (در کتابخانه، جست‌وجوی «Picker» بزن، نه «Drive». اگر در رابطِ جدید نبود، در بخش **Google Workspace** دنبالش بگرد.)
+3. **APIs & Services → Credentials → Create credentials → API key**:
+   - Application restrictions: **Browser**
+   - HTTP referrers: `https://taraz-app.github.io/*` **و `https://docs.google.com/*`**
+     (دومی حیاتی است: Picker داخلِ iframeِ دامنهٔ docs.google.com رندر می‌شود و
+     بدونِ آن خطای «API developer key is invalid» می‌گیری)
+   - API restrictions: **Google Picker API** + **Google Drive API**
+4. کلید را در `js/sync.js` داخلِ `GOOGLE_PICKER_API_KEY` بگذار.
+5. `js/utils.js` (نسخه)، `index.html` (`?v=`)، `README`ها و `sw.js` (`CACHE`) را با هم بالا ببر و deploy کن.
 
 #### راهِ دوم: «باز کردن با» (بدونِ کلید API، ولی دو تنظیمِ کنسول)
 1. در consent screen، scopeِ `https://www.googleapis.com/auth/drive.install` را اضافه کن و آن را در `worker/taraz-sync.js` هم بگذار (و worker را دوباره deploy کن).
@@ -151,7 +159,7 @@ python3 -m http.server 8080
 
 ## نسخه
 
-فعلی: `2.57.0` (ریشه) / `2.57.0-test` (آزمایشی). رشتهٔ نسخه در `js/utils.js` (`APP_VERSION`) است و در تنظیمات ← دربارهٔ برنامه نمایش داده می‌شود.
+فعلی: `2.58.0` (ریشه) / `2.58.0-test` (آزمایشی). رشتهٔ نسخه در `js/utils.js` (`APP_VERSION`) است و در تنظیمات ← دربارهٔ برنامه نمایش داده می‌شود.
 
 ## مجوز
 

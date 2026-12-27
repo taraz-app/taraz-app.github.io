@@ -61,6 +61,9 @@ export function pickSharedFile({ token, apiKey, appId, title } = {}) {
             .setOAuthToken(token)
             .setTitle(title || '')
             .addView(view)
+            // با کلیدِ محدودشده (referrer) لازم است؛ بدونش خطای
+            // «API developer key is invalid» می‌گیریم
+            .setOrigin(window.location.origin)
             .setCallback((data) => {
               const A = picker.Action || {};
               if (data.action === A.PICKED) {
