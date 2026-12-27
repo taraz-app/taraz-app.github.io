@@ -225,6 +225,13 @@ function showAdoptAccount() {
 }
 
 export function sharedAdoptSwitchAccount() {
+  // هشدار: همگام‌سازیِ شخصی هم با حسابِ جدید انجام می‌شود
+  try {
+    const ok = window.confirm(
+      tr('با تغییرِ حساب، همگام‌سازیِ شخصیِ برنامه هم به همان حساب می‌رود. ادامه می‌دهی؟')
+    );
+    if (!ok) return;
+  } catch (e) {}
   try {
     switchGoogleAccount();
   } catch (e) {

@@ -1375,4 +1375,5 @@ export default {
   "همین حساب باید در کروم هم وارد باشد و فایل باید به همین حساب به اشتراک گذاشته شده باشد.": "The same account must also be signed in on Chrome, and the file must be shared with this very account.",
   "دسترسی به فایل داده نشد (۴۰۳). فایل باید به همین حساب به اشتراک گذاشته شده باشد: {e}. اگر فایل برای حسابِ دیگری است، «تغییرِ حساب» را بزن.": "Access to the file was denied (403). The file must be shared with this very account: {e}. If the file was shared with a different account, tap “Switch account”.",
   "تغییرِ حساب انجام نشد": "Switching the account did not work",
+  "با تغییرِ حساب، همگام‌سازیِ شخصیِ برنامه هم به همان حساب می‌رود. ادامه می‌دهی؟": "Switching the account also moves the app’s personal sync to that account. Continue?",
 };
