@@ -18,7 +18,10 @@ import { openCatReport, openSubReport, openTitleItems,
 import { closeModal, openModal, closeSubModal } from './modal.js';
 import { hasGeminiKey } from './scan.js';
 import { render, setRender } from './view.js';
-import { setOnSave, state, curStats } from './state.js';
+import { setOnSave, onSaveSubscribe, state, curStats } from './state.js';
+import * as sharedsync from './sharedsync.js';
+import { openSharedPanel, startSharedAuto } from './sharedpanel.js';
+import { consumeFileIdFromUrl } from './sharedpicker.js';
 import { guideAfterRender } from './guide.js';
 import { celebrateAfterRender } from './clarity.js';
 import { showDueNotice } from './notice.js';
@@ -121,6 +124,7 @@ import {
   scheduleSync,
   submitRemotePass,
   syncOnPageChange,
+  sharedDriveTransport,
 } from './sync.js';
 import {
   delAccount,
@@ -242,6 +246,13 @@ setRender(() => {
   setTimeout(() => { try { showDueNotice(); } catch (e) {} }, 600);
 });
 setOnSave(scheduleSync);
+
+// دفترِ مشترک: هر ذخیرهٔ محلی، دفترِ مشترک را «کثیف» مي‌کند تا در
+// چرخهٔ بعدي push شود. (همگام‌سازیِ شخصي جداگانه است.)
+onSaveSubscribe(() => {
+  if (!sharedsync.isEnabled()) return;
+  sharedsync.markDirty();
+});
 
 const TABS = [
   { id: 'home', get lbl() { return t('nav.home'); } },
@@ -877,7 +888,36 @@ document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') {
     refreshFromDrive();
     checkReminders();
+    // برگشت به برنامه ⇒ يك چرخهٔ همگام‌سازیِ مشترک
+    if (sharedsync.isEnabled()) sharedsync.syncOnce(sharedDriveTransport());
   }
+});
+
+// دفترِ مشترک: بارگذاریِ كتابِ محلی و شروعِ polling (اگر روشن باشد)
+try {
+  sharedsync.loadLocalBook();
+  if (sharedsync.isEnabled()) startSharedAuto();
+} catch (e) {
+  console.error(e);
+}
+// «باز کردن با» از درایو: Drive شناسهٔ فایل را در `?state=` می‌گذارد.
+// آن را نگه می‌داریم تا وقتی کاربر «پذیرفتن» را می‌زند، همان فایل باز شود.
+try {
+  const picked = consumeFileIdFromUrl();
+  if (picked) {
+    window.__sharedPickedFileId = picked;
+    setTimeout(function () {
+      toast(tr('فایلِ مشترک دریافت شد. از «دفترِ مشترک» آن را بپذیر.'));
+    }, 900);
+  }
+} catch (e) {}
+
+// تعارضِ مشترک ⇒ به کاربر اطلاع بده (و صفحه را تازه کن)
+sharedsync.setOnConflict(function () {
+  try {
+    render();
+    toast(tr('در دفترِ مشترک تعارضی پیش آمد'));
+  } catch (e) {}
 });
 
 const swHost = location.hostname;

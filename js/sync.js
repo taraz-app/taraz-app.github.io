@@ -14,6 +14,11 @@ import { showLockForRemote, unlockApp, clearBioRecord, strikeBioRecord } from '.
 import { t as tr } from './i18n.js';
 
 export const GOOGLE_CLIENT_ID = '802769209005-a06b9ksp00sbm22hslhdbsumk8j6hmhm.apps.googleusercontent.com';
+// شمارهٔ پروژهٔ کلود (پیشوندِ شناسهٔ کلاینت) — برای Picker لازم است
+export const GOOGLE_PROJECT_NUMBER = '802769209005';
+// کلیدِ API برای Google Picker. اگر خالی باشد، دکمهٔ Picker پیامِ
+// راهنما نشان می‌دهد و کاربر می‌تواند از مسیرِ «باز کردن با» استفاده کند.
+export const GOOGLE_PICKER_API_KEY = '';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE_FILENAME = 'capital-app-data.json';
 const DRIVE_FILE_KEY = 'capital_app_drive_file_id';
@@ -125,6 +130,11 @@ function decodeJWT(tok) {
 
 function tokenAlive() {
   return !!(gToken && gToken.token && gToken.exp > Date.now() + 5000);
+}
+
+// توکنِ دسترسیِ فعلی (برای Picker و transportِ دفترِ مشترک)
+export function currentAccessToken() {
+  return tokenAlive() ? gToken.token : '';
 }
 
 function rememberToken(tok) {
@@ -603,6 +613,7 @@ export function openProfileMenu() {
       '<div class="pc-status ' + (ok ? 'ok' : 'bad') + '"><span class="dot"></span>' + esc(syncStatusText()) + '</div>' +
       '<div class="pc-hint">' + tr('داده‌ها خودکار در Google Drive همین حساب ذخیره می‌شوند.') + '</div></div>' +
       (ok ? '' : ('<button class="btn primary block" onclick="closeModal();googleSignIn()">' + tr('اتصال دوباره') + '</button>')) +
+      '<button class="btn block" style="margin-top:8px" onclick="closeModal();openSharedPanel()">' + tr('دفترِ مشترک') + '</button>' +
       '<button class="btn danger block" style="margin-top:8px" onclick="closeModal();googleSignOut()">' + tr('خروج از حساب گوگل') + '</button>' +
       '<div class="small muted" style="text-align:center;margin-top:10px">' + tr('فقط این دستگاه خارج می‌شود.') + ' <a href="#" onclick="event.preventDefault();googleRevokeAll()">' + tr('قطع دسترسی از همهٔ دستگاه‌ها') + '</a></div>'
   );
@@ -815,6 +826,105 @@ function driveUpdate(id, content) {
   ).then(function (r) {
     if (r.ok) return r;
     return driveCreate(content);
+  });
+}
+
+// ─── transportِ دفترِ مشترک ───────────────────────────────────────────────
+// فایلِ مشترک، از فایلِ شخصی جداست: نامِ دیگر، کلیدِ رمزنگاریِ دیگر، و
+// فقط «بخشِ مشترک» را در خود دارد.
+const SHARED_DRIVE_FILENAME = 'capital-shared-v1.json';
+
+function driveFindByName(name) {
+  const q = "name='" + name + "' and trashed=false";
+  return driveFetch(
+    'https://www.googleapis.com/drive/v3/files?q=' +
+      encodeURIComponent(q) +
+      '&spaces=drive&corpora=user&orderBy=modifiedTime%20desc&pageSize=50&fields=files(id,name,modifiedTime)'
+  )
+    .then(function (r) {
+      if (!r.ok) throw new Error('Drive list ' + r.status);
+      return r.json();
+    })
+    .then(function (d) {
+      return (d.files && d.files[0]) || null;
+    });
+}
+
+function driveUploadMultipart(name, content, method, fileId) {
+  const fd = new FormData();
+  fd.append(
+    'metadata',
+    new Blob([JSON.stringify({ name: name, mimeType: 'application/json' })], {
+      type: 'application/json',
+    })
+  );
+  fd.append('file', new Blob([content], { type: 'application/json' }));
+  const url =
+    'https://www.googleapis.com/upload/drive/v3/files/' +
+    (fileId ? encodeURIComponent(fileId) + '?' : '?') +
+    'uploadType=multipart&fields=id,name';
+  return driveFetch(url, { method: method || 'POST', body: fd }).then(function (r) {
+    if (!r.ok) throw new Error('Drive upload ' + r.status);
+    return r.json();
+  });
+}
+
+// transport برای `js/sharedsync.js`: { find, read, write }
+export function sharedDriveTransport() {
+  return {
+    find: function () {
+      return driveFindByName(SHARED_DRIVE_FILENAME).then(function (f) {
+        return f ? f.id : null;
+      });
+    },
+    read: function (id) {
+      return driveRead(id).then(function (text) {
+        try {
+          return JSON.parse(text);
+        } catch (e) {
+          throw new Error('bad-shared-json');
+        }
+      });
+    },
+    write: function (id, content) {
+      const json = typeof content === 'string' ? content : JSON.stringify(content);
+      if (id) {
+        return driveUploadMultipart(SHARED_DRIVE_FILENAME, json, 'PATCH', id).catch(function () {
+          return driveUploadMultipart(SHARED_DRIVE_FILENAME, json, 'POST', null);
+        });
+      }
+      return driveUploadMultipart(SHARED_DRIVE_FILENAME, json, 'POST', null);
+    },
+  };
+}
+
+// اشتراکِ فایلِ مشترک با ایمیلِ طرفِ دوم (نقشِ writer).
+// نکتهٔ مهم: با scopeِ `drive.file`، این کار به‌تنهایی کافی نیست؛ طرفِ دوم
+// باید همان فایل را با توکنِ خودش به اپ بدهد (Picker یا «باز کردن با»).
+export function shareDriveFileWithEmail(fileId, email) {
+  return driveFetch(
+    'https://www.googleapis.com/drive/v3/files/' +
+      encodeURIComponent(fileId) +
+      '/permissions?sendNotificationEmail=false&fields=id,emailAddress,role',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'writer', type: 'user', emailAddress: email }),
+    }
+  ).then(function (r) {
+    if (!r.ok) throw new Error('Drive share ' + r.status);
+    return r.json();
+  });
+}
+
+// خواندنِ فایلِ مشترک با «لینکِ عمومی» (بدونِ توکن) — برای حالتی که فایل
+// با «هر کسی که لینک را دارد» به‌اشتراک گذاشته شده باشد.
+export function readSharedFilePublic(fileId) {
+  return fetch(
+    'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media'
+  ).then(function (r) {
+    if (!r.ok) throw new Error('Drive public read ' + r.status);
+    return r.text();
   });
 }
 

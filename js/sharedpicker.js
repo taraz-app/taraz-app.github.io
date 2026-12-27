@@ -1,0 +1,115 @@
+// ─── انتخابِ فایلِ مشترک از درایو (Google Picker) ────────────────────────
+//
+// چرا این ماژول لازم است:
+// با scopeِ `drive.file`، اپ فقط فایل‌هایی را می‌بیند که کاربر «به اپ داده»
+// است. یعنی وقتی طرفِ دوم می‌خواهد دفترِ مشترکِ ساخته‌شدهٔ طرفِ اول را
+// بپذیرد، تا وقتی فایل را با توکنِ خودش به اپ ندهد، اصلاً دیده نمی‌شود.
+//
+// سه راه برای «دادنِ دسترسی» وجود دارد:
+//   ۱) Google Picker  (این ماژول) — کاربر خودش فایل را انتخاب می‌کند.
+//   ۲) «باز کردن با»  — کاربر از برنامهٔ Drive فایل را با این اپ باز می‌کند؛
+//      Drive شناسهٔ فایل را در `?state=` می‌گذارد (نگاه کن به `pendingFileId`).
+//   ۳) پیدا کردنِ خودکار با نام — فقط وقتی فایل قبلاً به اپ داده شده باشد.
+//
+// نکته: دادنِ دسترسی با ایمیل (permission) به‌تنهایی کافی نیست؛ recipient
+// باید فایل را با توکنِ خودش به اپ هم بدهد.
+
+const PICKER_SRC = 'https://apis.google.com/js/api.js';
+
+let pickerPromise = null;
+
+// بارگذاریِ اسکریپتِ Picker (یک‌بار برای همیشه)
+export function loadPicker() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('no-window'));
+  if (window.google && window.google.picker) return Promise.resolve(window.google.picker);
+  if (pickerPromise) return pickerPromise;
+  pickerPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = PICKER_SRC;
+    s.async = true;
+    s.onload = () => {
+      if (window.google && window.google.picker) resolve(window.google.picker);
+      else {
+        pickerPromise = null;
+        reject(new Error('picker-unavailable'));
+      }
+    };
+    s.onerror = () => {
+      pickerPromise = null;
+      reject(new Error('picker-load-failed'));
+    };
+    (document.head || document.documentElement).appendChild(s);
+  });
+  return pickerPromise;
+}
+
+// نمایشِ Picker و برگرداندنِ شناسهٔ فایلِ انتخابی.
+// ورودی: { token, apiKey, appId, title }
+// خروجی: Promise<string|null>  (null ⇒ کاربر انصراف داد)
+export function pickSharedFile({ token, apiKey, appId, title } = {}) {
+  if (!token) return Promise.reject(new Error('no-token'));
+  return loadPicker().then(
+    (picker) =>
+      new Promise((resolve, reject) => {
+        let view;
+        try {
+          view = new picker.DocsView(picker.ViewId.DOCS)
+            .setIncludeFolders(false)
+            .setSelectFolderEnabled(false);
+          const builder = new picker.PickerBuilder()
+            .setDeveloperKey(apiKey || '')
+            .setOAuthToken(token)
+            .setTitle(title || '')
+            .addView(view)
+            .setCallback((data) => {
+              if (data.action === google.picker.Action.PICKED) {
+                const doc = data.docs && data.docs[0];
+                resolve(doc && doc.id ? doc.id : null);
+              } else if (data.action === google.picker.Action.CANCEL) {
+                resolve(null);
+              }
+              // ACTION.GO_BACK و ACTION.MAXIMIZED نادیده گرفته می‌شوند
+            });
+          if (appId) builder.setAppId(appId);
+          builder.build().setVisible(true);
+        } catch (e) {
+          reject(e);
+        }
+      })
+  );
+}
+
+// ─── مسیرِ «باز کردن با» ─────────────────────────────────────────────────
+// وقتی کاربر فایلِ مشترک را از Drive با این اپ باز می‌کند، Drive شناسهٔ فایل
+// را در پارامترِ `state` می‌گذارد. آن را می‌خوانیم و از URL پاک می‌کنیم.
+let pendingFileId = '';
+export function readPendingFileId() {
+  const id = pendingFileId;
+  pendingFileId = '';
+  return id;
+}
+export function consumeFileIdFromUrl() {
+  if (typeof window === 'undefined' || !window.location) return '';
+  let sp = null;
+  try {
+    sp = new URLSearchParams(window.location.search);
+  } catch (e) {
+    return '';
+  }
+  const id = sp.get('state') || sp.get('fileId') || '';
+  if (!id) return '';
+  // URL را پاک می‌کنیم تا بارِ بعدی دوباره پردازش نشود
+  try {
+    const q = new URLSearchParams(window.location.search);
+    q.delete('state');
+    q.delete('fileId');
+    const rest = q.toString();
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + (rest ? '?' + rest : '') + window.location.hash
+    );
+  } catch (e) {}
+  pendingFileId = id;
+  return id;
+}

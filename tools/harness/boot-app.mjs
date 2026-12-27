@@ -138,11 +138,27 @@ export async function bootApp(opts = {}) {
     'navigator', 'screen', 'alert', 'confirm', 'prompt', 'fetch', 'AbortController', 'TextEncoder', 'TextDecoder',
     'innerWidth', 'innerHeight', 'devicePixelRatio', 'scrollY', 'scrollX', 'pageYOffset', 'pageXOffset',
     'getSelection', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver'];
+  // jsdom رمزنگاریِ کامل ندارد (فقط getRandomValues). «subtle» را از
+  // WebCryptoِ خودِ Node قرض می‌دهیم تا ماژول‌های رمزنگاری در تست کار کنند.
+  const nodeWebCrypto = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : null;
   for (const n of names) {
     try {
       if (typeof win[n] === 'undefined') continue;
       Object.defineProperty(globalThis, n, { value: win[n], configurable: true, writable: true });
     } catch (e) { /* گلوبالِ فقط‌خواندنی */ }
+  }
+  if (nodeWebCrypto && win.crypto && !win.crypto.subtle) {
+    try {
+      // «subtle» در WebCryptoِ Node یک getter است و «this» باید خودِ Crypto
+      // باشد؛ پس مقدارش را یک‌بار می‌خوانیم و همان را نگه می‌داریم.
+      const subtle = nodeWebCrypto.subtle;
+      const merged = {
+        subtle,
+        getRandomValues: win.crypto.getRandomValues.bind(win.crypto),
+        randomUUID: nodeWebCrypto.randomUUID.bind(nodeWebCrypto),
+      };
+      Object.defineProperty(globalThis, 'crypto', { value: merged, configurable: true, writable: true });
+    } catch (e) { /* فقط-خواندنی */ }
   }
   // متدهای رویداد باید به window بسته شوند وگرنه jsdom «Illegal invocation» می‌دهد
   for (const n of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {

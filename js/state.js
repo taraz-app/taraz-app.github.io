@@ -270,8 +270,18 @@ export function syncBase() {
 }
 
 let onSave = () => {};
+const saveSubs = [];
 export function setOnSave(fn) {
   onSave = fn;
+}
+// شنونده‌های اضافه برای ذخیره (مثلاً همگام‌سازیِ دفترِ مشترک) تا هرکس
+// بخواهد بدونِ اینکه شنوندهٔ اصلی را بازنویسی کند، از ذخیره باخبر شود.
+export function onSaveSubscribe(fn) {
+  if (typeof fn === 'function' && !saveSubs.includes(fn)) saveSubs.push(fn);
+  return () => {
+    const i = saveSubs.indexOf(fn);
+    if (i >= 0) saveSubs.splice(i, 1);
+  };
 }
 
 export function persistLocal() {
@@ -301,6 +311,11 @@ export function save() {
   clearRefundCache();
   persistLocal();
   onSave();
+  for (const fn of saveSubs.slice()) {
+    try {
+      fn();
+    } catch (e) {}
+  }
 }
 
 export function replaceState(next, { markDirty } = {}) {

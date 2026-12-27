@@ -1,4 +1,4 @@
-const CACHE = 'capital-app-v170';
+const CACHE = 'capital-app-v173';
 const ASSETS = [
   './',
   './index.html',
@@ -89,6 +89,12 @@ const ASSETS = [
   './js/crypto.js',
   './js/acctpick.js',
   './js/sms.js',
+  './js/sharedmodel.js',
+  './js/sharedvault.js',
+  './js/sharedsync-core.js',
+  './js/sharedsync.js',
+  './js/sharedpanel.js',
+  './js/sharedpicker.js',
   './icons/icon-192.png?v=5',
   './icons/icon-512.png?v=5',
   './icons/icon-maskable-192.png?v=5',
