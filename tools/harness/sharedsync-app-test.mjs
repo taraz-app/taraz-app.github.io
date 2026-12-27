@@ -53,6 +53,7 @@ const stateMod = await app.mod('js/state.js');
 const drive = makeDrive();
 const ids = [];
 const transport = drive.transport(ids);
+const $ = app.$;
 
 // ─────────────────────────────────────────────────────────────────────────
 // ۱) ساختِ دفترِ مشترک
@@ -200,7 +201,6 @@ const transport = drive.transport(ids);
 // ─────────────────────────────────────────────────────────────────────────
 {
   const panel = await app.mod('js/sharedpanel.js');
-  const $ = app.$;
   await shared.createShared('ui-pass');
   panel.openSharedPanel();
   const html = app.sheetHtml();
@@ -277,6 +277,123 @@ const transport = drive.transport(ids);
       w.history.replaceState(null, '', savedHref);
     } catch (e) {}
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۱) هر onclick باید یک تابعِ واقعی باشد
+// ─────────────────────────────────────────────────────────────────────────
+{
+  // اگر نامِ تابعی که در onclick آمده در window نباشد، دکمه بی‌صدا
+  // می‌شکند (کاربر هیچ پیامی نمی‌بیند).
+  const files = ['js/sharedpanel.js', 'js/app.js', 'js/sync.js', 'js/family.js', 'js/prefs.js'];
+  const win = app.window;
+  const missing = [];
+  for (const f of files) {
+    const src = (await import('node:fs')).readFileSync(app.REPO + '/' + f, 'utf8');
+    // نام‌هایی که این فایل خودش در window ثبت می‌کند
+    const own = new Set(
+      [...src.matchAll(/window\.([A-Za-z_$][\w$]*)\s*=/g)].map((m) => m[1])
+    );
+    // همهٔ نام‌هایی که در onclickهای این فایل صدا زده می‌شوند
+    const called = new Set([...src.matchAll(/onclick="([A-Za-z_$][\w$]*)\(/g)].map((m) => m[1]));
+    for (const c of called) {
+      if (own.has(c)) continue;
+      if (c === 'closeModal' || c === 'openModal') continue;
+      // ممکن است در فایلِ دیگری ثبت شده باشد ⇒ در window چک کن
+      if (typeof win[c] === 'function') continue;
+      missing.push(f + ': ' + c);
+    }
+  }
+  check('همهٔ دکمه‌ها تابعِ معتبر دارند', missing.length === 0, missing.join(' | '));
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۲) قالبِ واقعیِ پارامترِ `state` از Drive
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const picker = await app.mod('js/sharedpicker.js');
+
+  // Drive پارامتر را به‌صورت JSON و رمزگذاری‌شده می‌فرستد
+  const st = JSON.stringify({
+    ids: ['FILE_FROM_IDS'],
+    resourceKeys: { FILE_FROM_IDS: 'rk' },
+    action: 'open',
+    userId: '103354693083460731603',
+  });
+  check('state از نوع JSON ⇒ شناسه از `ids` درمی‌آید',
+    picker.parseStateFileId(st) === 'FILE_FROM_IDS', picker.parseStateFileId(st));
+
+  // برای فایل‌های گوگل، کلید `exportIds` است
+  const st2 = JSON.stringify({ exportIds: ['FILE_FROM_EXPORT'], action: 'export' });
+  check('و برای فایل‌های گوگل از `exportIds`',
+    picker.parseStateFileId(st2) === 'FILE_FROM_EXPORT', picker.parseStateFileId(st2));
+
+  // اگر چند فایل باشد، اولی
+  const st3 = JSON.stringify({ ids: ['A', 'B'], action: 'open' });
+  check('اگر چند فایل باشد، اولی برداشته می‌شود', picker.parseStateFileId(st3) === 'A');
+
+  // شناسهٔ خام هم پذیرفته می‌شود (حالتِ دستی)
+  check('شناسهٔ خام هم کار می‌کند', picker.parseStateFileId('RAW_FILE_ID_123') === 'RAW_FILE_ID_123');
+
+  // و رشتهٔ بی‌معنی ⇒ خالی
+  check('رشتهٔ بی‌معنی ⇒ خالی', picker.parseStateFileId('!!!') === '');
+
+  // و URL-encoded JSON هم باید کار کند (چیزی که Drive واقعاً می‌فرستد)
+  const enc = encodeURIComponent(st);
+  check('و JSONِ رمزگذاری‌شده هم کار می‌کند',
+    picker.parseStateFileId(decodeURIComponent(enc)) === 'FILE_FROM_IDS');
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// ۱۳) رابطِ «اشتراک‌گذاری با دیگری» و «رونوشتِ لینک»
+// ─────────────────────────────────────────────────────────────────────────
+{
+  const panel = await app.mod('js/sharedpanel.js');
+  const drive3 = makeDrive();
+  const ids3 = [];
+  await shared.createShared('invite-pass');
+  await shared.syncOnce(drive3.transport(ids3));
+
+  // دکمه‌ها باید در پنلِ اصلی باشند
+  panel.openSharedPanel();
+  let html = app.sheetHtml();
+  check('پنل دکمهٔ «اشتراک‌گذاری با دیگری» را دارد', html.includes('اشتراک‌گذاری با دیگری'), html.slice(0, 200));
+  check('و دکمهٔ «رونوشتِ لینکِ فایل» را دارد', html.includes('رونوشتِ لینکِ فایل'));
+
+  // پنلِ دعوت
+  panel.openSharedInvite();
+  html = app.sheetHtml();
+  check('پنلِ دعوت باز شد', html.includes('اشتراک‌گذاری با دیگری'));
+  check('و فیلدِ ایمیل دارد', html.includes('id="shInviteEmail"'));
+
+  // ایمیلِ نادرست ⇒ پیامِ خطا
+  $('shInviteEmail').value = 'not-an-email';
+  await panel.sharedInviteDo();
+  check('ایمیلِ نادرست ⇒ خطا', app.sheetHtml().includes('ایمیل درست نیست'), app.sheetHtml().slice(0, 200));
+
+  // لینکِ فایل باید قابلِ رونوشت باشد (و شناسهٔ واقعی داشته باشد)
+  const st = shared.status();
+  check('شناسهٔ فایلِ مشترک ثبت شده', !!st.fileId, String(st.fileId));
+
+  // مسیرِ اصلی: clipboard API (در jsdom نیست ⇒ خودمان می‌سازیم)
+  let copied = '';
+  Object.defineProperty(app.window.navigator, 'clipboard', {
+    value: { writeText: (t) => { copied = t; return Promise.resolve(); } },
+    configurable: true,
+  });
+  panel.sharedCopyLink();
+  await app.wait(20);
+  check('لینک رونوشت شد', copied.includes(st.fileId), copied);
+  check('و لینکِ درایو است', copied.startsWith('https://drive.google.com/file/d/'), copied);
+  check('و پیامِ موفقیت آمد', app.toasts().some((t) => t.includes('لینک')), app.toasts().join('|'));
+
+  // مسیرِ دوم: بدونِ clipboard ⇒ execCommand (و اگر آن هم نبود، پیامِ خطا
+  // به‌جای سکوت)
+  Object.defineProperty(app.window.navigator, 'clipboard', { value: undefined, configurable: true });
+  app.window.document.execCommand = () => true;
+  panel.sharedCopyLink();
+  await app.wait(20);
+  check('مسیرِ جایگزین هم کار می‌کند', app.toasts().some((t) => t.includes('لینک')), app.toasts().join('|'));
 }
 
 R.done(app.problems);

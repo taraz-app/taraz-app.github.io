@@ -80,14 +80,36 @@ export function pickSharedFile({ token, apiKey, appId, title } = {}) {
 }
 
 // ─── مسیرِ «باز کردن با» ─────────────────────────────────────────────────
-// وقتی کاربر فایلِ مشترک را از Drive با این اپ باز می‌کند، Drive شناسهٔ فایل
-// را در پارامترِ `state` می‌گذارد. آن را می‌خوانیم و از URL پاک می‌کنیم.
+// وقتی کاربر فایلِ مشترک را از Drive با این اپ باز می‌کند، Drive یک پارامترِ
+// `state` می‌فرستد. قالبش JSON و رمزگذاری‌شده است:
+//   {"ids":["FILE_ID"],"action":"open","userId":"123","resourceKeys":{…}}
+// (برای فایل‌های گوگل به‌جای `ids`، کلیدِ `exportIds` می‌آید.)
+// پس نمی‌شود `state` را مستقیم به‌عنوان شناسهٔ فایل خواند.
 let pendingFileId = '';
 export function readPendingFileId() {
   const id = pendingFileId;
   pendingFileId = '';
   return id;
 }
+
+// بیرون‌کشیدنِ شناسهٔ فایل از پارامترِ `state` (JSON یا شناسهٔ خام)
+export function parseStateFileId(state) {
+  const raw = String(state || '').trim();
+  if (!raw) return '';
+  // حالتِ اول: JSON
+  try {
+    const o = JSON.parse(raw);
+    if (o && typeof o === 'object') {
+      const ids = o.ids || o.exportIds || o.id || o.fileId;
+      if (Array.isArray(ids) && ids.length) return String(ids[0] || '');
+      if (typeof ids === 'string' && ids) return ids.split(',')[0];
+    }
+  } catch (e) {}
+  // حالتِ دوم: شناسهٔ خام (حالتِ دستی/آزمایشی)
+  if (/^[A-Za-z0-9_-]{5,}$/.test(raw)) return raw;
+  return '';
+}
+
 export function consumeFileIdFromUrl() {
   if (typeof window === 'undefined' || !window.location) return '';
   let sp = null;
@@ -96,7 +118,7 @@ export function consumeFileIdFromUrl() {
   } catch (e) {
     return '';
   }
-  const id = sp.get('state') || sp.get('fileId') || '';
+  const id = parseStateFileId(sp.get('state')) || parseStateFileId(sp.get('fileId'));
   if (!id) return '';
   // URL را پاک می‌کنیم تا بارِ بعدی دوباره پردازش نشود
   try {

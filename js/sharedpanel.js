@@ -20,7 +20,13 @@ import { icon } from './icons.js';
 import { openModal, closeModal } from './modal.js';
 import { render } from './view.js';
 import * as shared from './sharedsync.js';
-import { sharedDriveTransport, currentAccessToken, GOOGLE_PICKER_API_KEY, GOOGLE_PROJECT_NUMBER } from './sync.js';
+import {
+  sharedDriveTransport,
+  currentAccessToken,
+  GOOGLE_PICKER_API_KEY,
+  GOOGLE_PROJECT_NUMBER,
+  shareDriveFileWithEmail,
+} from './sync.js';
 import { pickSharedFile, readPendingFileId } from './sharedpicker.js';
 
 // ─── وضعیتِ UI ────────────────────────────────────────────────────────────
@@ -104,14 +110,16 @@ export function openSharedPanel() {
       <button class="btn primary block" onclick="sharedUnlockDo()">${tr('باز کردن')}</button>`}
       ${s.unlocked ? `
       <button class="btn primary block" onclick="sharedSyncNow()">${tr('همگام‌سازیِ همین حالا')}</button>
-      <button class="btn block" style="margin-top:8px" onclick="sharedShowPass()">${tr('نمایشِ رمزِ مشترک')}</button>` : ''}
+      <button class="btn block" style="margin-top:8px" onclick="openSharedPass()">${tr('نمایشِ رمزِ مشترک')}</button>
+      <button class="btn block" style="margin-top:8px" onclick="openSharedInvite()">${tr('اشتراک‌گذاری با دیگری')}</button>
+      <button class="btn block" style="margin-top:8px" onclick="sharedCopyLink()">${tr('رونوشتِ لینکِ فایل')}</button>` : ''}
       ${conflictBox(s)}
       <button class="btn danger block" style="margin-top:8px" onclick="sharedDisableDo()">${tr('خاموش کردنِ دفترِ مشترک')}</button>
     `
     : `
       <p class="hint">${tr('دفترِ مشترک یعنی بخشی از حساب و تراکنش‌ها روی چند دستگاه مشترک باشد. هیچ سروری در کار نیست؛ همه‌چیز در درایوِ خودت می‌ماند.')}</p>
-      <button class="btn primary block" onclick="sharedCreateOpen()">${tr('ساختنِ دفترِ مشترک')}</button>
-      <button class="btn block" style="margin-top:8px" onclick="sharedAdoptOpen()">${tr('پذیرفتنِ دفترِ مشترکِ دیگری')}</button>
+      <button class="btn primary block" onclick="openSharedCreate()">${tr('ساختنِ دفترِ مشترک')}</button>
+      <button class="btn block" style="margin-top:8px" onclick="openSharedAdopt()">${tr('پذیرفتنِ دفترِ مشترکِ دیگری')}</button>
     `;
 
   openModal(
@@ -287,6 +295,93 @@ export async function sharedUnlockDo() {
   }
 }
 
+// ─── اشتراک‌گذاری با طرفِ دیگر ────────────────────────────────────────────
+// با scopeِ `drive.file`، دادنِ دسترسی به فایل با ایمیل کافی نیست؛
+// طرفِ دیگر باید فایل را با توکنِ خودش هم به اپ بدهد (Picker یا «باز کردن
+// با»). ولی بدونِ همین permission، فایل اصلاً در درایوِ او دیده نمی‌شود
+// ⇒ پس اول این کار، بعد آن راه‌ها.
+export function openSharedInvite() {
+  const s = shared.status();
+  if (!s.fileId) {
+    toast(tr('اول یک‌بار «همگام‌سازیِ همین حالا» را بزن تا فایل ساخته شود'));
+    return;
+  }
+  openModal(
+    '<button class="x" onclick="openSharedPanel()" aria-label="' + esc(tr('بستن')) + '">' + icon('x') + '</button>' +
+    '<h2>📤 ' + esc(tr('اشتراک‌گذاری با دیگری')) + '</h2>' +
+    '<p class="hint">' + esc(tr('ایمیلِ طرفِ دیگر را بنویس تا فایلِ مشترک در درایوِ او دیده شود. بعد از آن باید «رمزِ مشترک» را هم به او بدهی.')) + '</p>' +
+    '<div class="field"><label>' + esc(tr('ایمیلِ طرفِ دیگر')) + '</label>' +
+    '<input class="input" id="shInviteEmail" type="email" dir="ltr" autocomplete="off" placeholder="name@example.com"></div>' +
+    '<div class="hint" id="shInviteErr" style="display:none;color:#fb7185"></div>' +
+    '<div class="hint" id="shInviteOk" style="display:none;color:#34d399"></div>' +
+    '<button class="btn primary block" style="margin-top:12px" onclick="sharedInviteDo()">' + esc(tr('اشتراک‌گذاری')) + '</button>' +
+    '<div class="hint" style="margin-top:10px">' + esc(tr('نکته: با scopeِ «drive.file»، ایمیل به‌تنهایی کافی نیست. طرفِ دیگر باید فایل را یک‌بار با «انتخاب از درایو» یا «باز کردن با» به این اپ هم بدهد.')) + '</div>'
+  );
+}
+
+export async function sharedInviteDo() {
+  if (busy) return;
+  const email = String((document.getElementById('shInviteEmail') || {}).value || '').trim();
+  const err = document.getElementById('shInviteErr');
+  const ok = document.getElementById('shInviteOk');
+  const fail = (msg) => {
+    if (err) {
+      err.style.display = '';
+      err.textContent = msg;
+    }
+    if (ok) ok.style.display = 'none';
+  };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail(tr('ایمیل درست نیست'));
+  const s = shared.status();
+  if (!s.fileId) return fail(tr('فایلِ مشترک هنوز ساخته نشده'));
+
+  busy = true;
+  try {
+    await shareDriveFileWithEmail(s.fileId, email);
+    if (err) err.style.display = 'none';
+    if (ok) {
+      ok.style.display = '';
+      ok.textContent = tr('فایل برای {e} در درایو به اشتراک گذاشته شد.', { e: email });
+    }
+    toast(tr('به اشتراک گذاشته شد') + ' ✓');
+  } catch (e) {
+    fail(tr('اشتراک‌گذاری انجام نشد: {e}', { e: String((e && e.message) || e) }));
+  } finally {
+    busy = false;
+  }
+}
+
+// رونوشتِ لینکِ فایلِ مشترک (برای فرستادن به طرفِ دیگر)
+export function sharedCopyLink() {
+  const s = shared.status();
+  if (!s.fileId) {
+    toast(tr('اول یک‌بار «همگام‌سازیِ همین حالا» را بزن تا فایل ساخته شود'));
+    return;
+  }
+  const link = 'https://drive.google.com/file/d/' + s.fileId + '/view';
+  const done = () => toast(tr('لینک رونوشت شد') + ' ✓');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(link).then(done).catch(() => fallbackCopy(link, done));
+  } else fallbackCopy(link, done);
+}
+
+function fallbackCopy(text, done) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    done();
+  } catch (e) {
+    toast(tr('رونوشت نشد'));
+  }
+}
+
 // ─── نمایشِ رمزِ مشترک (برای دادن به طرفِ دیگر) ───────────────────────────
 export async function openSharedPass() {
   const pass = await shared.sharedPassphrase();
@@ -357,6 +452,11 @@ export function startSharedAuto() {
 // ─── ثبتِ توابع در پنجره (برای onclick‌های درون‌خطی) ─────────────────────
 if (typeof window !== 'undefined') {
   window.openSharedPanel = openSharedPanel;
+  // نام‌های جایگزین (همان‌ها، با نامِ قدیمی) تا onclick نشکند
+  window.sharedShowPass = openSharedPass;
+  window.sharedAdoptOpen = openSharedAdopt;
+  window.sharedCreateOpen = openSharedCreate;
+  window.sharedDisableOpen = openSharedDisable;
   window.openSharedCreate = openSharedCreate;
   window.sharedCreateDo = sharedCreateDo;
   window.openSharedAdopt = openSharedAdopt;
@@ -365,6 +465,9 @@ if (typeof window !== 'undefined') {
   window.sharedUnlockDo = sharedUnlockDo;
   window.openSharedPass = openSharedPass;
   window.sharedCopyPass = sharedCopyPass;
+  window.openSharedInvite = openSharedInvite;
+  window.sharedInviteDo = sharedInviteDo;
+  window.sharedCopyLink = sharedCopyLink;
   window.sharedSyncNow = sharedSyncNow;
   window.openSharedDisable = openSharedDisable;
   window.sharedDisableDo = sharedDisableDo;
